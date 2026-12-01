@@ -48,7 +48,10 @@ LIVE_DIR = ROOT / "viz" / "entrainement" / "runs"        # un journal par entra�
 SEEDS = [0, 1, 2, 3, 4]
 N_FOLDS = 5
 SENSOR_SETS = ("17", "14")
-SEC_PER_EPOCH_4X2 = 6.9      # débit mesuré avec 4 entraînements × 2 threads (docs/reseau.md) : secondes par époque, en équivalent
+SEC_PER_EPOCH_4X2 = 6.9      # débit mesuré sur CPU avec 4 entraînements × 2 threads (docs/reseau.md) : secondes par époque, en équivalent
+SEC_PER_EPOCH_CUDA = 0.72    # débit mesuré sur GPU (RTX 2070 SUPER), un seul entraînement à la fois, pas capturé dans un CUDA Graph (docs/reseau.md)
+SEC_PER_EPOCH = SEC_PER_EPOCH_4X2   # remplacé par SEC_PER_EPOCH_CUDA dans main() avec --device cuda
+DEBIT = "4 × 2 threads sur CPU"
 _CACHE = {}
 _SLOT = 0                    # numéro du worker (0 à workers-1), fixé par _init_worker
 
@@ -221,9 +224,9 @@ def run_specs(specs, workers, results, dry_run=False, est_epochs=20, on_done=Non
     print(f"{len(specs)} entraînements demandés, {len(specs) - len(todo)} déjà faits, {len(todo)} à faire "
           f"({workers} en parallèle, {todo[0]['threads'] if todo else 0} threads chacun)", flush=True)
     if dry_run:
-        minutes = len(todo) * est_epochs * SEC_PER_EPOCH_4X2 / 60
+        minutes = len(todo) * est_epochs * SEC_PER_EPOCH / 60
         print(f"  [simulation] rien n'est lancé. Durée estimée si chaque entraînement dure {est_epochs} époques : "
-              f"{minutes:.0f} min ({minutes / 60:.1f} h), d'après {SEC_PER_EPOCH_4X2} s par époque mesurées avec 4 × 2 threads "
+              f"{minutes:.0f} min ({minutes / 60:.1f} h), d'après {SEC_PER_EPOCH} s par époque mesurées ({DEBIT}) "
               f"(estimation : le vrai nombre d'époques n'est connu qu'après les premiers entraînements).")
         return
     if on_done:
@@ -347,9 +350,9 @@ def stage_search(args, results):
           + "  ".join(f"{n} : {r}" for n, r in phases[:3]) + " ...")
     pop0 = evolution.initial_population(args.population, args.search_seed)
     if args.dry_run:
-        minutes = total * args.est_epochs * SEC_PER_EPOCH_4X2 / 60
+        minutes = total * args.est_epochs * SEC_PER_EPOCH / 60
         print(f"  [simulation] rien n'est lancé. Durée estimée si chaque entraînement dure {args.est_epochs} époques : "
-              f"{minutes:.0f} min ({minutes / 60:.1f} h), d'après {SEC_PER_EPOCH_4X2} s par époque mesurées avec 4 × 2 threads "
+              f"{minutes:.0f} min ({minutes / 60:.1f} h), d'après {SEC_PER_EPOCH} s par époque mesurées ({DEBIT}) "
               "(estimation : le vrai nombre d'époques n'est connu qu'après les premiers entraînements).")
         print("Génération 0 :")
         for m in pop0:
@@ -509,7 +512,7 @@ def stage_final(args, results):
 
 
 def main():
-    global RESULTS, LIVE_DIR, GJ
+    global RESULTS, LIVE_DIR, GJ, SEC_PER_EPOCH, DEBIT
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ("smoke", "search", "cv", "final", "journal"):
         ap.add_argument(f"--{name}", action="store_true")
@@ -537,7 +540,10 @@ def main():
     if not (args.smoke or args.search or args.cv or args.final):
         ap.print_help()
         return
-    args.workers = args.workers or (1 if args.smoke else 4)
+    on_gpu = str(args.device).startswith("cuda")
+    if on_gpu:                                               # avec le CUDA Graph, un seul entraînement sature le GPU (mesuré)
+        SEC_PER_EPOCH, DEBIT = SEC_PER_EPOCH_CUDA, "1 entraînement sur GPU"
+    args.workers = args.workers or (1 if (args.smoke or on_gpu) else 4)
     args.threads = args.threads or max(1, (os.cpu_count() or 4) // args.workers)
     args.epochs = args.epochs or (3 if args.smoke else 50)
     if args.fake:                                            # la simulation a ses propres résultats et son propre dossier
@@ -551,7 +557,7 @@ def main():
         from cmapss.journal import Journal
         LIVE_DIR.mkdir(parents=True, exist_ok=True)
         GJ = Journal(LIVE_DIR / "search.jsonl")
-        per_run = (args.est_epochs * (args.fake_speed if args.fake else SEC_PER_EPOCH_4X2)) / (args.workers if args.fake else 1)
+        per_run = (args.est_epochs * (args.fake_speed if args.fake else SEC_PER_EPOCH)) / (args.workers if args.fake else 1)
         PROG.update(t0=time.time(), prior=per_run, done=0, done_new=0)
         glog("plan", demo=bool(args.fake), mode="evolution", generations=args.generations, population=args.population, elite=args.elite,
              mutation=args.mutation, screen_folds=[int(x) for x in args.screen_folds.split(",")], top=args.top, workers=args.workers,

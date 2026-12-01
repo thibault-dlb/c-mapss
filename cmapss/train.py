@@ -159,20 +159,83 @@ def val_metrics(model, data, cfg, device):
     return m, pred
 
 
-def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cfg=None, meta_extra=None):
+class _GraphStep:
+    """Avant + arrière + écrêtage d'un lot, capturés une fois dans un CUDA Graph (un seul lancement par lot au lieu de
+    dizaines de petits noyaux). Mesuré : environ 3 fois plus vite qu'une boucle ordinaire sur ce réseau minuscule.
+
+    - L'optimiseur reste hors du graphe (Adam fusionné, quasi sans lancement) : c'est la partie la plus fragile à capturer.
+    - Tous les lots ont la même taille (tampons statiques) : le dernier lot incomplet de l'époque est abandonné
+      (au plus batch_size - 1 fenêtres sur plus de 100 000, tirées au hasard à chaque époque).
+    - Les gradients sont des tampons statiques : ne jamais appeler `zero_grad(set_to_none=True)` après la capture.
+    - X, y, reg et le modèle doivent rester vivants tant que le graphe existe (le graphe lit leurs adresses mémoire).
+    """
+
+    def __init__(self, model, X, y, reg, cfg):
+        dev = X.device
+        self.size = cfg.batch_size
+        self._keep = (model, X, y, reg)
+        self.idx = torch.zeros(self.size, dtype=torch.long, device=dev)
+        self.sums = torch.zeros(3, device=dev)    # perte, MSE, BCE (× taille du lot), cumulés sur l'époque
+        self.run = torch.zeros(2, device=dev)     # MSE, BCE cumulés depuis le dernier événement `batch`
+
+        def step():
+            xb = X[self.idx]
+            if cfg.input_noise > 0:                              # bruit sur les entrées : à l'entraînement seulement
+                xb = xb + cfg.input_noise * torch.randn_like(xb)
+            r, l = model(xb)
+            loss, mse, bce = multitask_loss(r, y[self.idx], l, reg[self.idx], cfg.lam)
+            loss.backward()
+            nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
+            v = torch.stack([loss.detach(), mse.detach(), bce.detach()])
+            self.sums.add_(v * self.size)
+            self.run.add_(v[1:])
+
+        saved = {k: v.clone() for k, v in model.state_dict().items()}   # l'échauffement fait avancer les statistiques de BatchNorm
+        model.train()
+        self._side = torch.cuda.Stream()                         # flux d'échauffement, gardé en vie
+        self._side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(self._side):
+            for _ in range(3):                                   # échauffement sans optimiseur : les poids ne bougent pas
+                self.idx.copy_(torch.arange(self.size, device=dev))
+                model.zero_grad(set_to_none=True)
+                step()
+        torch.cuda.current_stream().wait_stream(self._side)
+        torch.cuda.synchronize()
+        self.graph = torch.cuda.CUDAGraph()
+        model.zero_grad(set_to_none=True)                        # les gradients sont alloués par la capture (tampons statiques)
+        with torch.cuda.graph(self.graph):
+            step()
+        model.load_state_dict(saved)                             # remet les statistiques de BatchNorm comme avant l'échauffement
+        self.sums.zero_()
+        self.run.zero_()
+
+    def batch(self, idx):
+        """Calcule les gradients d'un lot (indices `idx`, taille `batch_size`) ; l'appelant applique ensuite `opt.step()`."""
+        self.idx.copy_(idx)
+        self.graph.replay()
+
+
+def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cfg=None, meta_extra=None, graph=None):
     """Entraîne un réseau. Retourne (résultat, modèle avec les meilleurs poids).
 
     - Avec validation : arrêt précoce sur le RMSE de validation, meilleurs poids restaurés.
     - `fixed_epochs` : nombre d'époques imposé, sans arrêt précoce (entraînement final).
+    - `graph` : pas d'entraînement capturé dans un CUDA Graph (`_GraphStep`). None : actif sur cuda, inactif sur cpu.
     """
     set_seed(cfg.seed, device)
+    on_cuda = str(device).startswith("cuda")
+    use_graph = on_cuda if graph is None else bool(graph)
+    if use_graph and not on_cuda:
+        raise ValueError("graph=True demande un GPU CUDA")
+    if use_graph and len(data.X_tr) < cfg.batch_size:            # moins d'un lot complet : la boucle ordinaire suffit
+        use_graph = False
     n_feat = data.X_tr.shape[2]
     model = CnnGru(model_cfg or ModelConfig(n_features=n_feat, channels=tuple(cfg.channels), hidden=cfg.hidden,
                                             kernel=cfg.kernel, dropout=cfg.dropout)).to(device)
     if cfg.weight_decay > 0:
-        opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
+        opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay, fused=use_graph)
     else:
-        opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
+        opt = torch.optim.Adam(model.parameters(), lr=cfg.lr, fused=use_graph)
     X = torch.from_numpy(np.ascontiguousarray(data.X_tr)).to(device)
     y = torch.from_numpy((cap_rul(data.rul_tr, cfg.cap) / cfg.cap).astype(np.float32)).to(device)
     reg = torch.from_numpy(data.reg_tr.astype(np.int64)).to(device)
@@ -184,7 +247,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     probe = data.probe
 
     log("meta", model=model.cfg.to_dict(), layers=describe(model), n_params=n_params(model), config=cfg.to_dict(),
-        device=str(device), threads=torch.get_num_threads(), n_train=int(n),
+        device=str(device), graph=use_graph, threads=torch.get_num_threads(), n_train=int(n),
         n_val=int(len(data.X_va)) if data.X_va is not None else 0, fixed_epochs=fixed_epochs,
         torch=torch.__version__, **(meta_extra or {}))
     if probe is not None:
@@ -204,32 +267,46 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     history, t_start, epoch = [], time.perf_counter(), 0
     total_epochs = fixed_epochs or cfg.max_epochs
     stopped_early = False
+    gs = _GraphStep(model, X, y, reg, cfg) if use_graph else None
     for epoch in range(1, total_epochs + 1):
         t0 = time.perf_counter()
         model.train()
-        perm = torch.randperm(n, generator=gen)
-        sums = np.zeros(3); count = 0
-        run_s = np.zeros(2); run_n = 0
-        for b, i in enumerate(range(0, n, cfg.batch_size)):
-            idx = perm[i:i + cfg.batch_size].to(device)
-            xb = X[idx]
-            if cfg.input_noise > 0:                              # bruit sur les entrées : à l'entraînement seulement
-                xb = xb + cfg.input_noise * torch.randn_like(xb)
-            r, l = model(xb)
-            loss, mse, bce = multitask_loss(r, y[idx], l, reg[idx], cfg.lam)
-            opt.zero_grad(set_to_none=True)
-            loss.backward()
-            nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
-            opt.step()
-            k = len(idx)
-            lv, mv, bv = loss.item(), mse.item(), bce.item()
-            sums += np.array([lv, mv, bv]) * k; count += k
-            run_s += np.array([mv, bv]); run_n += 1
-            if (b + 1) % cfg.log_every == 0:
-                log("batch", epoch=epoch, batch=b + 1, n_batches=(n + cfg.batch_size - 1) // cfg.batch_size,
-                    mse=round(run_s[0] / run_n, 6), bce=round(run_s[1] / run_n, 5))
-                run_s[:] = 0; run_n = 0
-        tr_loss, tr_mse, tr_bce = (sums / count).tolist()
+        perm = torch.randperm(n, generator=gen)                  # l'ordre des lots ne dépend que de la graine
+        if gs is not None:
+            perm = perm.to(device)
+            n_batches = n // cfg.batch_size
+            gs.sums.zero_(); gs.run.zero_()
+            for b in range(n_batches):
+                gs.batch(perm[b * cfg.batch_size:(b + 1) * cfg.batch_size])
+                opt.step()
+                if journal is not None and (b + 1) % cfg.log_every == 0:
+                    mv, bv = (gs.run / cfg.log_every).tolist()
+                    log("batch", epoch=epoch, batch=b + 1, n_batches=n_batches, mse=round(mv, 6), bce=round(bv, 5))
+                    gs.run.zero_()
+            tr_loss, tr_mse, tr_bce = (gs.sums / (n_batches * cfg.batch_size)).tolist()
+        else:
+            sums = np.zeros(3); count = 0
+            run_s = np.zeros(2); run_n = 0
+            for b, i in enumerate(range(0, n, cfg.batch_size)):
+                idx = perm[i:i + cfg.batch_size].to(device)
+                xb = X[idx]
+                if cfg.input_noise > 0:                          # bruit sur les entrées : à l'entraînement seulement
+                    xb = xb + cfg.input_noise * torch.randn_like(xb)
+                r, l = model(xb)
+                loss, mse, bce = multitask_loss(r, y[idx], l, reg[idx], cfg.lam)
+                opt.zero_grad(set_to_none=True)
+                loss.backward()
+                nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
+                opt.step()
+                k = len(idx)
+                lv, mv, bv = loss.item(), mse.item(), bce.item()
+                sums += np.array([lv, mv, bv]) * k; count += k
+                run_s += np.array([mv, bv]); run_n += 1
+                if (b + 1) % cfg.log_every == 0:
+                    log("batch", epoch=epoch, batch=b + 1, n_batches=(n + cfg.batch_size - 1) // cfg.batch_size,
+                        mse=round(run_s[0] / run_n, 6), bce=round(run_s[1] / run_n, 5))
+                    run_s[:] = 0; run_n = 0
+            tr_loss, tr_mse, tr_bce = (sums / count).tolist()
         row = {"epoch": epoch, "train_loss": tr_loss, "train_mse": tr_mse, "train_bce": tr_bce}
         if has_val:
             m, _ = val_metrics(model, data, cfg, device)
@@ -251,7 +328,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
         stopper.restore(model)
     result = {"config": cfg.to_dict(), "n_params": n_params(model), "epochs_run": epoch,
               "best_epoch": stopper.best_epoch if has_val else epoch, "stopped_early": stopped_early,
-              "seconds": round(time.perf_counter() - t_start, 1), "device": str(device),
+              "seconds": round(time.perf_counter() - t_start, 1), "device": str(device), "graph": use_graph,
               "threads": torch.get_num_threads(), "history": history}
     if has_val:
         m, pred = val_metrics(model, data, cfg, device)

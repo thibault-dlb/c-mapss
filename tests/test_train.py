@@ -154,3 +154,63 @@ def test_les_noyaux_ne_sont_ecrits_que_si_demande(tmp_path):
         train_run(_run_data(), cfg, journal=Journal(p))
         layers = [json.loads(l) for l in p.read_text(encoding="utf-8").splitlines() if '"type":"layers"' in l]
         assert all(("kernels" in e) == flag for e in layers)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Boucle accélérée (CUDA Graph) : seulement sur GPU
+gpu = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA indisponible")
+
+
+def test_graph_demande_un_gpu():
+    with pytest.raises(ValueError, match="GPU"):
+        train_run(_run_data(False), TrainConfig(max_epochs=1, batch_size=64), device="cpu", graph=True)
+
+
+@gpu
+def test_le_graphe_apprend_comme_la_boucle_ordinaire():
+    cfg = TrainConfig(max_epochs=8, patience=99, batch_size=64, seed=1)
+    ref, _ = train_run(_run_data(False), cfg, device="cuda", graph=False)
+    gra, _ = train_run(_run_data(False), cfg, device="cuda", graph=True)
+    assert ref["graph"] is False and gra["graph"] is True
+    lg = [h["train_loss"] for h in gra["history"]]
+    assert all(np.isfinite(lg)) and lg[-1] < 0.6 * lg[0]                     # la perte baisse nettement
+    assert gra["val"]["rmse"] < 1.3 * ref["val"]["rmse"] + 1.0               # qualité équivalente (pas identique : Adam fusionné, dernier lot abandonné)
+
+
+@gpu
+def test_le_graphe_est_reproductible():
+    cfg = TrainConfig(max_epochs=3, patience=3, batch_size=64, seed=3)
+    a, _ = train_run(_run_data(False), cfg, device="cuda", graph=True)
+    b, _ = train_run(_run_data(False), cfg, device="cuda", graph=True)
+    assert [h["train_loss"] for h in a["history"]] == [h["train_loss"] for h in b["history"]]
+
+
+@gpu
+def test_la_capture_ne_modifie_ni_les_poids_ni_batchnorm():
+    from cmapss.train import _GraphStep
+    cfg = TrainConfig(batch_size=64)
+    model = CnnGru(ModelConfig(n_features=4)).to("cuda")
+    X, rul, reg = _donnees()
+    Xg = torch.from_numpy(X).to("cuda")
+    y = torch.from_numpy(rul / 150).to("cuda")
+    rg = torch.from_numpy(reg).to("cuda")
+    avant = {k: v.clone() for k, v in model.state_dict().items()}
+    gs = _GraphStep(model, Xg, y, rg, cfg)
+    for k, v in model.state_dict().items():
+        assert torch.equal(v, avant[k]), k                                     # poids, moyennes et variances BatchNorm intacts
+    gs.batch(torch.arange(64, device="cuda"))
+    assert all(torch.isfinite(p.grad).all() for p in model.parameters())      # les gradients sont bien produits par le graphe
+
+
+@gpu
+def test_le_graphe_ecrit_les_memes_evenements_de_journal(tmp_path):
+    cfg = TrainConfig(max_epochs=2, patience=2, batch_size=64, log_every=3, dropout=0.2, input_noise=0.1, weight_decay=0.01)
+    j = Journal(tmp_path / "g.jsonl")
+    res, _ = train_run(_run_data(), cfg, journal=j, device="cuda", graph=True)
+    ev = [json.loads(l) for l in (tmp_path / "g.jsonl").read_text(encoding="utf-8").splitlines()]
+    types = {e["type"] for e in ev}
+    assert {"meta", "probe", "layers", "prediction", "batch", "epoch", "final"} <= types
+    assert next(e for e in ev if e["type"] == "meta")["graph"] is True
+    batches = [e for e in ev if e["type"] == "batch"]
+    assert batches and all(np.isfinite(e["mse"]) and np.isfinite(e["bce"]) for e in batches)
+    assert all(np.isfinite(h["train_loss"]) for h in res["history"])

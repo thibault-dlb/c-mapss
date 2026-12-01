@@ -89,7 +89,7 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `viz/entrainement/`, `viz/lib/record.js` | Tableau de bord d'entraînement en direct (`live.html`) et vidéo grand public (`index.html`) |
 | `viz/evolution/` | Vidéo simple « ce qui évolue pendant l'entraînement » (forme fixe, filtres, prédictions, erreur), rejouée depuis une copie du journal réel de l'essai |
 | `cmapss/search.py` | Espace de recherche d'hyperparamètres, tirage reproductible, classement pli par pli |
-| `tests/` | Tests `pytest` (79) |
+| `tests/` | Tests `pytest` (95 ; ceux du GPU sont ignorés sans CUDA) |
 | `docs/plan.md` | Plan du projet et décisions en suspens |
 | `docs/journal.md` | Journal chronologique des actions réalisées |
 

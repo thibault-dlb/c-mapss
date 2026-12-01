@@ -46,7 +46,8 @@ L'essai de 12 époques a montré un surapprentissage dès l'époque 3 (voir plus
 - Adam (ou AdamW si décroissance des poids), écrêtage de gradient à 1, **arrêt précoce** sur le RMSE de validation (patience 8, 50 époques maximum), meilleurs poids restaurés. Un contrôle (`check`) vérifie que le modèle restauré redonne bien le RMSE de la meilleure époque.
 - Graines : `torch`, `numpy` et ordre des lots dépendent de la graine ; `cudnn.deterministic` si CUDA. Deux exécutions sur CPU avec la même graine donnent les mêmes pertes (testé) ; **CPU et GPU ne donneraient pas des nombres identiques**.
 - Résultats run par run dans `data/processed/train_results.json` (ignoré par Git) ; un run déjà fait est sauté (**reprise possible** après une interruption, il suffit de relancer la même commande).
-- Options de parallélisme : `--workers K` entraînements en parallèle, `--threads N` threads par entraînement. Défaut : 4 × 2 threads.
+- Options de parallélisme : `--workers K` entraînements en parallèle, `--threads N` threads par entraînement. Défaut sur CPU : 4 × 2 threads. **Défaut sur GPU (`--device cuda`) : 1 entraînement à la fois avec tous les threads** (mesuré le plus rapide, voir plus bas).
+- **Sur GPU, le pas d'entraînement est capturé dans un CUDA Graph** (`cmapss/train.py`, classe `_GraphStep`) : avant, arrière et écrêtage du gradient en un seul lancement par lot, Adam fusionné (`fused=True`) hors du graphe. Le réseau est trop petit pour occuper le GPU avec des dizaines de petits noyaux par lot : sans graphe, 4 processus se partageaient le GPU à tour de rôle (« 99 % d'utilisation » pour 126 W sur 215 W). Conséquences : le dernier lot incomplet de chaque époque est abandonné (au plus `batch_size - 1` fenêtres sur plus de 100 000, tirées au hasard à chaque époque) ; `train_run(..., graph=False)` redonne la boucle ordinaire. Le journal `meta` porte `graph: true/false`.
 - `--journal` (étapes B et C) écrit le journal du pli 0, graine 0 (ou de la graine 0 en final) dans `viz/entrainement/journal.jsonl` ; le tableau de bord affiche le réglage utilisé.
 
 
@@ -61,6 +62,25 @@ Mesures faites avec de vrais entraînements de 3 époques (pli 0, 112 708 fenêt
 | 8 en parallèle × 1 thread | 53 s | 6,6 s par époque |
 
 Le parallélisme donne donc environ **2,3 fois** le débit d'un seul entraînement sur 8 threads ; 4 × 2 est retenu (presque aussi rapide que 8 × 1, moins de mémoire, machine restée utilisable).
+
+### Débit mesuré sur GPU (RTX 2070 SUPER, 12 cœurs logiques)
+
+Mesures du 2026-12-01 sur le pli 0 (112 708 fenêtres, lot 256, réglage par défaut, `cudnn.deterministic`), secondes par époque **d'entraînement seul**, en équivalent :
+
+| Boucle | Entraînements en parallèle | s par époque |
+|---|---|---|
+| ordinaire (3 `.item()` par lot) | 1 × 12 threads | 2,07 à 2,64 |
+| ordinaire | 4 × 3 threads | 1,40 à 1,58 |
+| ordinaire | 6 × 2 threads | 1,59 |
+| ordinaire | 12 × 1 thread | **plantage CUDA** (mémoire / erreur inconnue : trop de contextes sur 8 Go) |
+| supprimer seulement les synchronisations | 1 | 2,00 (gain de 7 % : ce n'est pas le goulot) |
+| **CUDA Graph + Adam fusionné** | **1 × 12 threads** | **0,72** |
+| CUDA Graph + Adam fusionné | 2, 3 ou 4 | 0,84 à 0,85 (plus lent : les processus se partagent le GPU à tour de rôle, sans MPS sous Windows) |
+| CUDA Graph + Adam fusionné, lot 128 / 512 | 1 | 0,95 / 0,62 |
+
+Sur le pli 0 réel, avec validation à chaque époque, 8 époques : boucle ordinaire 3,55 s par époque, boucle accélérée 0,82 s par époque, **même trajectoire** (RMSE de validation 26,6 → 24,5 contre 26,3 → 24,4, même meilleure époque, même exactitude du régime ; réglage « combinée » : meilleure époque 8, RMSE 24,68 contre 24,81). Estimation GPU utilisée par `--dry-run` : 0,72 s par époque.
+
+Points d'attention (appris pendant la mise au point) : le graphe lit les adresses mémoire de `X`, `y`, `reg` et du modèle, qui doivent rester vivants (sinon la mémoire est réutilisée et l'entraînement diverge en `nan` sans erreur) ; les gradients sont des tampons statiques (jamais de `zero_grad(set_to_none=True)` après la capture) ; l'échauffement de la capture ne fait pas bouger les poids et les statistiques de BatchNorm sont remises à leur état d'avant.
 
 **Estimation de la durée** (simulation `--dry-run`, d'après ce débit et **20 époques supposées** par entraînement ; le vrai nombre d'époques n'est connu qu'après les premiers entraînements, et les gros réseaux ou les petits lots sont plus lents) : recherche par défaut (66 réglages) ≈ 5 h pour la phase 1 (132 entraînements) plus ≈ 1 h pour la phase 2 (27), validation croisée ≈ 1 h (20 de plus), final < 1 h. Au total une demi-journée de calcul. Réduire avec `--search-n` (par exemple 20) ou `--top` ; augmenter avec `--search-n 150` si besoin. L'estimation sera corrigée par le script lui-même (reste estimé après chaque entraînement terminé).
 
@@ -104,4 +124,4 @@ Tous sur le pli 0, λ = 0,05, graine 0 (et 1 à 3 pour le premier), 17 capteurs,
 - L'arrêt précoce utilise la validation : l'estimation de validation croisée est légèrement optimiste ; le test, lui, ne sert qu'à l'évaluation finale.
 - Étiquette de régime : un proxy par jeu ; la baseline reconnaît mal FD003 et FD004 (49 % et 54 %), le réseau peut ne pas mieux faire.
 - La structure du réseau ne change pas pendant l'entraînement : « l'évolution de l'architecture » montrée est celle des poids et des activations.
-- CUDA non testé sur l'autre PC (`scripts/check_gpu.py`) : à l'utilisateur de décider.
+- CUDA testé sur le PC de l'utilisateur (RTX 2070 SUPER, 8 Go, pilote 621.47, PyTorch 2.15.0+cu134, `scripts/check_gpu.py`). Les nombres GPU et CPU ne sont pas identiques.
