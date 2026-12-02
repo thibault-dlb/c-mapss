@@ -193,6 +193,29 @@ def history(full, runs):
     return out
 
 
+def test_prediction(name):
+    """Mean test prediction of a model saved by `campaign.py final` (None while it is missing)."""
+    if "+" in name:
+        parts = [test_prediction(p) for p in name.split("+")]
+        return None if any(p is None for p in parts) else np.mean(parts, axis=0)
+    files = list((OUT / "final").glob(f"{name}__seed*.npy"))
+    return np.mean([np.load(f) for f in files], axis=0) if files else None
+
+
+def test_tiles(name, tiles):
+    """The three headline errors measured on the final test, once the chosen model has been evaluated."""
+    if not (OUT / "final" / "test.npz").exists() or test_prediction(name) is None:
+        return None
+    rul = np.load(OUT / "final" / "test.npz")["rul"]
+    out = {}
+    for key, n in (("best", name), ("ref", "ref"), ("baseline", "baseline")):
+        p = test_prediction(n)
+        if p is None:
+            return None
+        out[key] = {**tiles[key], "error": float(np.sqrt(np.mean((p - rul) ** 2)))}
+    return out
+
+
 def final_life(name):
     """Mean absolute error per bin on the final test, once `campaign.py final` has saved the predictions."""
     dest = OUT / "final"
@@ -200,16 +223,9 @@ def final_life(name):
         return None
     rul = np.load(dest / "test.npz")["rul"]
 
-    def mean_prediction(n):
-        if "+" in n:
-            parts = [mean_prediction(p) for p in n.split("+")]
-            return None if any(p is None for p in parts) else np.mean(parts, axis=0)
-        files = list(dest.glob(f"{n}__seed*.npy"))
-        return np.mean([np.load(f) for f in files], axis=0) if files else None
-
     series = []
     for n, text, k in (("baseline", "Original baseline", "baseline"), (name, "Final model", "best")):
-        p = mean_prediction(n)
+        p = test_prediction(n)
         if p is None:
             return None
         series.append({"label": text, "kind": k, "values": [float(np.abs(p - rul)[(rul >= lo) & (rul < hi)].mean())
@@ -238,6 +254,9 @@ def build():
     full.sort(key=lambda r: r["error"])
     pick = {r["id"]: r for r in full}
     best = full[0]
+    chosen = plan.get("final_model")                          # once chosen, the page sticks to it: no more jumping
+    if chosen:
+        best = pick.get(chosen) or row(chosen, runs, ref)
     best_of = {}                                              # une seule ligne par nom court : la meilleure
     for r in full:
         best_of.setdefault(short(r["id"]), r)
@@ -248,10 +267,14 @@ def build():
     if life is None and "baseline" in pick:
         life = {"source": "validation", "bins": [f"{lo}-{hi - 1}" for lo, hi in zip(EDGES[:-1], EDGES[1:])],
                 "series": [{"label": "Original baseline", "kind": "baseline", "values": by_life("baseline", runs)},
-                           {"label": "Best model so far", "kind": "best", "values": by_life(best["id"], runs)}]}
+                           {"label": "Final model" if chosen else "Best model so far", "kind": "best",
+                            "values": by_life(best["id"], runs)}]}
     ui = max(f.stat().st_mtime for f in (VIZ / "dashboard").glob("*.*"))      # la page se recharge si elle a changé
-    return {"ui": ui, "runs": len(index), "plan": plan, "now": status, "top": top, "life": life, "history": history(full, runs),
-            "tiles": {"best": best, "ref": pick.get("ref"), "baseline": pick.get("baseline")}}
+    tiles = {"best": best, "ref": pick.get("ref"), "baseline": pick.get("baseline")}
+    measured = test_tiles(chosen, tiles) if chosen else None
+    return {"ui": ui, "runs": len(index), "plan": plan, "now": status, "top": top, "chosen": bool(chosen),
+            "source": "final test" if measured else "validation", "life": life, "history": history(full, runs),
+            "tiles": measured or tiles, "baselineValidation": pick["baseline"]["error"]}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

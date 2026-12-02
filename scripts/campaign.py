@@ -335,6 +335,8 @@ def final(names, seeds, device, epochs, patience):
         np.savez_compressed(dest / "test.npz", rul=td.windows.rul, sub=td.subsets.astype(str),
                             eng=np.asarray(td.windows.engine_id).astype(str))
         for s in todo:
+            status = LiveStatus(name=name, fold=4, seed=s, i=1 + sum(1 for _ in dest.glob("*__seed*.npy")),
+                                total=sum(len(seeds) if n in VARIANTS else 1 for n in names), eta_s=None)
             if name in BASELINES:
                 stats = lambda X: np.concatenate([window_features(X[:, -n:]) for n in spec["spans"]], axis=1)
                 wt = engine_weights(w.engine_id, spec["alpha"]) if spec["alpha"] else None
@@ -345,10 +347,11 @@ def final(names, seeds, device, epochs, patience):
                 n_ep = final_epochs(name, index)
                 cfg = train_config(spec["set"], preset=name, seed=s, max_epochs=epochs, patience=patience, stop_on="rmse_moteur")
                 data = RunData(X_tr=w.X, rul_tr=w.rul, reg_tr=w.regime, eng_tr=w.engine_id)
-                _, model = train_run(data, cfg, device=device, fixed_epochs=n_ep)
+                _, model = train_run(data, cfg, journal=status, device=device, fixed_epochs=n_ep)
                 pred, _ = predict(model, td.windows.X, device, cap=cfg.cap)
             np.save(dest / f"{name}__seed{s}.npy", np.asarray(pred, dtype=np.float32))
             print(f"{name} graine {s} : prédictions de test enregistrées", flush=True)
+    write_status(running=False)
 
 
 def test_predictions(name):

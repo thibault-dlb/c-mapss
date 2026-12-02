@@ -64,7 +64,7 @@
     const t = d.tiles || {};
     if (!t.best || !t.baseline) return empty("kpi", "Best model");
     const gain = 1 - t.best.error / t.baseline.error, R = 52, C = 2 * Math.PI * R;
-    $("kpi").innerHTML = `<div><div class="hero" title="${esc(t.best.label)}">${f1(t.best.error)}</div><div class="unit">best error · cycles</div></div>` +
+    $("kpi").innerHTML = `<div><div class="hero" title="${esc(t.best.label)}">${f1(t.best.error)}</div><div class="unit">${d.chosen ? "final model" : "best"} error · cycles</div><div class="unit">${esc(d.source || "")}</div></div>` +
       `<svg class="ring" viewBox="0 0 130 130" role="img" aria-label="improvement over baseline"><circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--line)" stroke-width="13"/>` +
       `<circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--best)" stroke-width="13" stroke-linecap="round" stroke-dasharray="${C * gain} ${C}" transform="rotate(-90 65 65)"/>` +
       `<text class="val" x="65" y="67" text-anchor="middle" style="font-size:24px">−${Math.round(100 * gain)}%</text><text x="65" y="84" text-anchor="middle" style="font-size:10px">vs baseline</text></svg>` +
@@ -72,15 +72,15 @@
   }
 
   function timeline(d) {
-    const h = d.history || [], head = `Best error over time<span>${d.runs} training runs</span>`;
+    const h = d.history || [], head = `Best validation error over time<span>${d.runs} training runs</span>`;
     if (h.length < 2) return empty("time", head);
     plot("time", head, (W, H) => {
       const L = 32, R = 38, T = 12, B = 22, t0 = h[0].t, t1 = Math.max(h[h.length - 1].t, Date.now() / 1000);
-      const lo = 0, hi = 5 * Math.ceil((Math.max(...h.map((p) => p.error), d.tiles.baseline.error) + 1) / 5);
+      const lo = 0, hi = 5 * Math.ceil((Math.max(...h.map((p) => p.error), d.baselineValidation) + 1) / 5);
       const x = (t) => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0), y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
       let g = "";
       for (let v = lo; v <= hi; v += 5) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-      g += `<line x1="${L}" x2="${W - R}" y1="${y(d.tiles.baseline.error)}" y2="${y(d.tiles.baseline.error)}" stroke="var(--base)" stroke-width="2"/><text x="${W - R}" y="${y(d.tiles.baseline.error) + 15}" text-anchor="end">baseline</text>`;
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(d.baselineValidation)}" y2="${y(d.baselineValidation)}" stroke="var(--base)" stroke-width="2"/><text x="${W - R}" y="${y(d.baselineValidation) + 15}" text-anchor="end">baseline</text>`;
       let path = `M${x(h[0].t)},${y(h[0].error)}`;
       h.slice(1).forEach((p) => { path += `H${x(p.t)}V${y(p.error)}`; });
       path += `H${x(t1)}`;
@@ -94,7 +94,7 @@
   }
 
   function top(d) {
-    const list = d.top || [], head = `Top models<span>error · cycles</span>`;
+    const list = d.top || [], head = `Top models<span>validation error · cycles</span>`;
     if (!list.length) return empty("top", head);
     plot("top", head, (W, H) => {
       const L = Math.min(190, W * 0.5), R = 38, n = list.length, row = H / n, max = Math.max(...list.map((r) => r.error));
