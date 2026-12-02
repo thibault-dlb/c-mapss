@@ -268,3 +268,12 @@ def test_graphe_avec_cosinus_ema_et_decalage():
     res, _ = train_run(_run_data(False), cfg, device="cuda", graph=True)
     lg = [h["train_loss"] for h in res["history"]]
     assert all(np.isfinite(lg)) and lg[-1] < lg[0] and np.isfinite(res["val"]["rmse"])
+
+
+def test_epoques_imposees_suivent_le_meme_taux_cosinus_que_la_validation():
+    """L'entraînement final (époques imposées) doit refaire exactement le début de l'entraînement validé : le cosinus
+    s'étale sur max_epochs, pas sur le nombre d'époques imposé."""
+    cfg = TrainConfig(max_epochs=8, patience=99, batch_size=64, seed=3, sched="cosine")
+    valide, _ = train_run(_run_data(False), cfg)
+    impose, _ = train_run(_run_data(False), cfg, fixed_epochs=3)
+    assert [h["train_loss"] for h in impose["history"]] == pytest.approx([h["train_loss"] for h in valide["history"][:3]])

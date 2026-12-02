@@ -315,7 +315,8 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     total_epochs = fixed_epochs or cfg.max_epochs
     stopped_early = False
     gs = _GraphStep(model, X, y, reg, cfg) if use_graph else None
-    horizon = (cfg.sched_epochs or total_epochs) * (n // cfg.batch_size if use_graph else -(-n // cfg.batch_size))
+    # le cosinus s'étale sur max_epochs même quand le nombre d'époques est imposé : l'entraînement final suit le taux validé
+    horizon = (cfg.sched_epochs or cfg.max_epochs) * (n // cfg.batch_size if use_graph else -(-n // cfg.batch_size))
     t_step = 0
 
     def after_step():

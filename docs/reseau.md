@@ -146,6 +146,8 @@ Meilleure époque médiane : 3. Exactitude du régime : 71,9 %.
 
 ### Test (707 moteurs, une fenêtre par moteur)
 
+> **Attention (2026-12-02)** : une erreur a été trouvée ensuite. Les modèles finaux ci-dessous ont été entraînés avec un taux en cosinus étalé sur 3 époques au lieu de 20 : ils ne suivent pas le protocole validé. Voir `journal.md`, entrée 38.
+
 Modèles finaux entraînés sur tout l'entraînement (3 époques, 5 graines).
 
 | Jeu | RMSE baseline | RMSE réseau (ensemble) | RMSE réseau (moyenne des 5 modèles) | Score PHM08 baseline | Score PHM08 réseau (ensemble) | Biais baseline | Biais réseau (ensemble) |
