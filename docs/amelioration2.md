@@ -61,3 +61,17 @@ La première campagne reste reproduite : réseau 19,53 (alors 19,49), arbres 20,
 **Échecs** : la méthode par ressemblance est nettement moins bonne (22,0 à 24,2 selon les réglages) ; la part des vols faits dans chaque condition de vol n'apporte rien (XGBoost 18,55 contre 18,56).
 
 Mélange par sélection gloutonne sur les 26 modèles de ce stade : **17,13** sur A.
+
+### 3. Première recherche de réglages : modèle séquentiel (interrompue)
+
+Lancée pour 100 minutes, arrêtée au bout d'environ 60 par Claude Code, qui a jugé la mémoire du PC critiquement basse (le serveur du tableau de bord a été arrêté en même temps). La cause n'est pas établie : après l'arrêt, 10,3 Go de RAM étaient libres, aucun processus Python ne restait, et Windows n'avait enregistré aucune alerte de mémoire. La recherche note désormais la mémoire libre après chaque variante.
+
+39 réglages ont été jugés sur les plis 0 et 1 (3 départs et 36 variantes), sans échec. Les valeurs sur ces deux plis ne se comparent pas à celles des 5 plis.
+
+| Réglage (plis 0 et 1) | RMSE |
+|---|---|
+| meilleur départ : 120 passages | 17,06 |
+| meilleure variante : 120 passages, 96 états cachés, noyau 3 | **16,49** |
+| deuxième : convolutions dilatées, 150 passages, noyau 3 | 16,97 |
+
+**Rien n'est acquis** : c'est le meilleur de 39 essais, sur 2 plis et une seule graine, donc un chiffre optimiste. La vérification des meilleurs réglages sur les 5 plis n'a pas eu lieu. La recherche reprend où elle en était (les entraînements faits ne sont pas refaits).
