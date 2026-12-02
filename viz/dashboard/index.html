@@ -6,83 +6,70 @@
 <title>Engine Life Experiments</title>
 <link rel="stylesheet" href="../lib/fonts/fonts.css">
 <style>
-  :root {
-    --page: #f4f5f7; --card: #ffffff; --ink: #191919; --ink2: #666666; --line: #e6e7ea;
-    --best: #257de0; --base: #f47230; --worse: #c3c7ce; --ok: #008a17; --tint: #eaf2fc;
-  }
+  :root { --page: #f3f4f6; --card: #ffffff; --ink: #191919; --ink2: #6b6b6b; --line: #e6e7ea;
+    --best: #257de0; --base: #f47230; --other: #b9bec7; --ok: #008a17; }
   @media (prefers-color-scheme: dark) {
     :root { --page: #101113; --card: #191a1d; --ink: #efefef; --ink2: #9c9c9c; --line: #2c2e33;
-      --best: #338ced; --base: #e76624; --worse: #4a4e57; --ok: #0aac23; --tint: #17263a; }
+      --best: #338ced; --base: #e76624; --other: #565b66; --ok: #0aac23; }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { background: var(--page); color: var(--ink); font: 14px/1.4 Inter, "Segoe UI", system-ui, sans-serif; padding: 20px 24px 28px; }
-  header { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-  h1 { font-size: 20px; font-weight: 600; }
-  h2 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
-  h2 span { color: var(--ink2); font-weight: 400; margin-left: 8px; }
-  .pill { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: 4px 12px; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--worse); }
-  .live .dot { background: var(--ok); animation: pulse 1.4s infinite; }
-  @keyframes pulse { 50% { opacity: .3; } }
-  .note { margin-left: auto; color: var(--ink2); font-size: 12px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
-  .tiles { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-  .tile .k { color: var(--ink2); font-size: 12px; }
-  .tile .v { font-size: 34px; font-weight: 600; line-height: 1.15; }
-  .tile .v small { font-size: 13px; font-weight: 400; color: var(--ink2); margin-left: 6px; }
-  .tile .s { color: var(--ink2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile.best { border-color: var(--best); background: var(--tint); }
-  .grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px; }
-  .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-  .row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(120px, 1fr) 52px 48px 58px; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 6px; }
-  .row:hover { background: var(--tint); }
-  .row.head { color: var(--ink2); font-size: 11px; }
-  .row.head:hover { background: none; }
-  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row.isbest .name { font-weight: 600; }
-  .row.isref { background: var(--tint); }
-  .num { text-align: right; font-family: "JetBrains Mono", Consolas, monospace; font-size: 12px; }
-  .track { position: relative; height: 12px; }
-  .zero { position: absolute; top: -5px; bottom: -5px; width: 1px; background: var(--ink2); opacity: .5; }
-  .bar { position: absolute; top: 2px; height: 8px; }
-  .bar.good { background: var(--best); border-radius: 4px 0 0 4px; }
-  .bar.bad { background: var(--worse); border-radius: 0 4px 4px 0; }
-  .bar.base { background: var(--base); }
-  .folds { display: flex; gap: 2px; justify-content: flex-end; }
-  .folds i { width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
-  .folds i.on { background: var(--ink2); }
-  button { margin-top: 10px; background: none; border: 1px solid var(--line); color: var(--ink); border-radius: 6px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 12px; }
-  .progress { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin: 10px 0 6px; }
-  .progress b { display: block; height: 100%; background: var(--best); }
-  .muted { color: var(--ink2); font-size: 12px; }
-  .last { display: grid; grid-template-columns: minmax(0, 1fr) 46px 48px; gap: 8px; padding: 4px 0; border-top: 1px solid var(--line); }
-  svg { display: block; width: 100%; height: auto; }
-  svg text { fill: var(--ink2); font-size: 11px; font-family: Inter, "Segoe UI", sans-serif; }
-  svg text.val { fill: var(--ink); }
-  .legend { display: flex; gap: 16px; font-size: 12px; margin-bottom: 6px; }
-  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
-  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } .tiles { grid-template-columns: 1fr 1fr; } body { padding: 16px; } }
+  html, body { height: 100%; }
+  body { background: var(--page); color: var(--ink); font: 13px/1.4 Inter, "Segoe UI", system-ui, sans-serif; padding: 14px; }
+  #app { display: grid; gap: 12px; height: calc(100vh - 28px); min-height: 700px;
+    grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto minmax(300px, 1.5fr) minmax(220px, 1fr);
+    grid-template-areas: "bar bar bar bar bar bar bar bar bar bar bar bar" "life life life life life life life life kpi kpi kpi kpi"
+      "time time time time top top top top now now now now"; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  h2 { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  h2 span { color: var(--ink2); font-weight: 400; }
+  .plot { flex: 1; min-height: 0; position: relative; }
+  .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  svg text { fill: var(--ink2); font-size: 12px; font-family: Inter, "Segoe UI", sans-serif; }
+  svg text.val { fill: var(--ink); font-weight: 600; }
+  #bar { grid-area: bar; flex-direction: row; align-items: center; gap: 22px; }
+  .steps { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+  .step i { display: block; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .step i b { display: block; height: 100%; background: var(--best); }
+  .step span { display: block; margin-top: 5px; color: var(--ink2); font-size: 12px; }
+  .step.active span { color: var(--ink); font-weight: 600; }
+  .step.active i b { animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .clock { text-align: right; white-space: nowrap; }
+  .clock .big { font-size: 26px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .clock .small { color: var(--ink2); font-size: 12px; }
+  #life { grid-area: life; }
+  #kpi { grid-area: kpi; align-items: center; justify-content: space-between; text-align: center; }
+  #time { grid-area: time; }
+  #top { grid-area: top; }
+  #now { grid-area: now; }
+  .hero { font-size: 68px; font-weight: 600; line-height: 1; color: var(--best); }
+  .unit { color: var(--ink2); font-size: 12px; }
+  .ring { width: min(190px, 70%); aspect-ratio: 1; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; width: 100%; gap: 8px; }
+  .pair div { border-top: 3px solid var(--other); padding-top: 6px; }
+  .pair div:last-child { border-color: var(--base); }
+  .pair b { display: block; font-size: 22px; font-weight: 600; }
+  .legend { display: flex; gap: 18px; font-size: 12px; margin-bottom: 4px; }
+  .legend i { display: inline-block; width: 16px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .batch { height: 14px; border-radius: 7px; background: var(--line); overflow: hidden; margin: 8px 0 6px; }
+  .batch b { display: block; height: 100%; background: var(--best); transition: width .6s; }
+  .meta { display: flex; justify-content: space-between; color: var(--ink2); font-size: 12px; }
+  .folds { display: flex; gap: 4px; margin-bottom: 4px; }
+  .folds i { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+  .folds i.on { background: var(--best); }
+  .empty { margin: auto; color: var(--ink2); }
+  @media (max-width: 1000px) { #app { height: auto; display: flex; flex-direction: column; } .plot { min-height: 240px; } .ring { width: 160px; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>Engine Life Experiments</h1>
-  <div class="pill" id="state"><i class="dot"></i><span>Connecting</span></div>
-  <div class="note">Validation data only &middot; final test untouched</div>
-</header>
-<section class="tiles" id="tiles"></section>
-<main class="grid">
-  <section class="card">
-    <h2>Experiments <span>change in error vs reference network, in cycles &middot; left is better</span></h2>
-    <div id="rows"></div>
-    <button id="more" hidden></button>
-  </section>
-  <div class="side">
-    <section class="card"><h2>Now</h2><div id="now"></div></section>
-    <section class="card"><h2>Error by remaining life <span>mean, in cycles</span></h2><div id="life"></div></section>
-    <section class="card"><h2>Latest results</h2><div id="latest"></div></section>
-  </div>
-</main>
+<div id="app">
+  <section class="card" id="bar"></section>
+  <section class="card" id="life"></section>
+  <section class="card" id="kpi"></section>
+  <section class="card" id="time"></section>
+  <section class="card" id="top"></section>
+  <section class="card" id="now"></section>
+</div>
 <script src="app.js"></script>
 </body>
 </html>

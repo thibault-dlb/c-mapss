@@ -1,115 +1,152 @@
-// Live dashboard: reads data.json (built by scripts/dashboard.py) every 3 seconds and redraws. It computes nothing itself.
+// Live dashboard: reads data.json (built by scripts/dashboard.py) every 3 seconds and draws it. Charts first, few words.
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const f1 = (x) => x.toFixed(1);
-  const signed = (x) => (x > 0.005 ? "+" : x < -0.005 ? "−" : "±") + Math.abs(x).toFixed(2);
-  const MIN = -2.5, MAX = 4, SHOWN = 16;                 // range of the change bars, rows shown before "show all"
-  let showAll = false, data = null;
+  const COLOR = { best: "var(--best)", baseline: "var(--base)", other: "var(--other)" };
+  const clock = (t) => new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  let data = null;
 
-  const tile = (k, r, cls, sub) => `<div class="card tile ${cls}"><div class="k">${k}</div>` +
-    `<div class="v">${r ? f1(r.error) : "–"}<small>cycles error</small></div><div class="s" title="${esc(sub)}">${esc(sub)}</div></div>`;
+  // Each chart is drawn at the pixel size of its box, so text never stretches.
+  function plot(id, head, draw, legend = "") {
+    const card = $(id);
+    card.innerHTML = `<h2>${head}</h2>${legend}<div class="plot"></div>`;
+    const box = card.querySelector(".plot");
+    const W = Math.max(280, box.clientWidth || 600), H = Math.max(150, box.clientHeight || 260);
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img">${draw(W, H)}</svg>`;
+  }
+  const empty = (id, head) => { $(id).innerHTML = `<h2>${head}</h2><div class="empty">waiting…</div>`; };
 
-  function tiles(d) {
+  function bar(d) {
+    const steps = (d.plan.steps || []).map((s) => {
+      const p = s.state === "done" ? 100 : s.state === "active" ? Math.round(100 * (s.progress === undefined ? 0.5 : s.progress)) : 0;
+      return `<div class="step ${s.state}"><i><b style="width:${p}%"></b></i><span>${s.state === "done" ? "✓ " : ""}${esc(s.name)}</span></div>`;
+    }).join("");
+    let right = "";
+    if (d.plan.deadline) {
+      const left = Math.max(0, d.plan.deadline - Date.now() / 1000), h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60);
+      right = `<div class="clock"><div class="big">${h}h ${String(m).padStart(2, "0")}</div><div class="small">left · ends ${clock(d.plan.deadline)}</div></div>`;
+    }
+    $("bar").innerHTML = `<div class="steps">${steps}</div>${right}`;
+  }
+
+  function life(d) {
+    const l = d.life, head = `Mean error by remaining life<span>cycles · ${l ? esc(l.source) : ""}</span>`;
+    if (!l) return empty("life", head);
+    const legend = `<div class="legend">${l.series.map((s) => `<span><i style="background:${COLOR[s.kind]}"></i>${esc(s.label)}</span>`).join("")}</div>`;
+    plot("life", head, (W, H) => {
+      const L = 38, R = 30, T = 22, B = 44, n = l.bins.length;
+      const top = Math.ceil(Math.max(...l.series.flatMap((s) => s.values)) * 1.08 / 5) * 5;
+      const x = (i) => L + 18 + (W - L - R - 36) * (n - 1 - i) / (n - 1);          // remaining life DECREASING to the right
+      const y = (v) => T + (H - T - B) * (1 - v / top);
+      let g = "";
+      for (let v = 0; v <= top; v += top > 25 ? 10 : 5) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      l.bins.forEach((b, i) => { g += `<text x="${x(i)}" y="${H - B + 18}" text-anchor="middle">${b}</text>`; });
+      g += `<text x="${(L + W - R) / 2}" y="${H - 6}" text-anchor="middle">cycles left before failure  (healthy → failure)</text>`;
+      const best = l.series[l.series.length - 1].values, base = l.series[0].values;
+      const area = best.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join("") + `L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`;
+      g += `<path d="${area}" fill="var(--best)" opacity="0.09"/>`;
+      for (const s of l.series) {
+        g += `<path d="${s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join("")}" fill="none" stroke="${COLOR[s.kind]}" stroke-width="${s.kind === "best" ? 3 : 2}" stroke-linejoin="round" stroke-linecap="round"/>`;
+        g += s.values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="5" fill="${COLOR[s.kind]}" stroke="var(--card)" stroke-width="2"><title>${esc(s.label)} · ${l.bins[i]} cycles left · error ${f1(v)}</title></circle>`).join("");
+      }
+      best.forEach((v, i) => {
+        const below = v <= base[i];
+        g += `<text class="val" x="${x(i)}" y="${y(v) + (below ? 20 : -11)}" text-anchor="middle">${f1(v)}</text>`;
+        g += `<text x="${x(i)}" y="${y(base[i]) + (below ? -11 : 20)}" text-anchor="middle">${f1(base[i])}</text>`;
+      });
+      return g;
+    }, legend);
+  }
+
+  function kpi(d) {
     const t = d.tiles || {};
-    const gain = t.best && t.baseline ? Math.round(100 * (1 - t.best.error / t.baseline.error)) : null;
-    return tile("Best model so far", t.best, "best", t.best ? `${t.best.label}${gain === null ? "" : ` · ${gain}% better than baseline`}` : "waiting") +
-      tile("Reference network", t.ref, "", "starting point") + tile("Original baseline", t.baseline, "", "what we must beat") +
-      `<div class="card tile"><div class="k">Training runs</div><div class="v">${d.runs}</div><div class="s">${d.experiments || 0} experiments</div></div>`;
+    if (!t.best || !t.baseline) return empty("kpi", "Best model");
+    const gain = 1 - t.best.error / t.baseline.error, R = 52, C = 2 * Math.PI * R;
+    $("kpi").innerHTML = `<div><div class="hero" title="${esc(t.best.label)}">${f1(t.best.error)}</div><div class="unit">best error · cycles</div></div>` +
+      `<svg class="ring" viewBox="0 0 130 130" role="img" aria-label="improvement over baseline"><circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--line)" stroke-width="13"/>` +
+      `<circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--best)" stroke-width="13" stroke-linecap="round" stroke-dasharray="${C * gain} ${C}" transform="rotate(-90 65 65)"/>` +
+      `<text class="val" x="65" y="67" text-anchor="middle" style="font-size:24px">−${Math.round(100 * gain)}%</text><text x="65" y="84" text-anchor="middle" style="font-size:10px">vs baseline</text></svg>` +
+      `<div class="pair"><div><b>${t.ref ? f1(t.ref.error) : "–"}</b><span class="unit">yesterday</span></div><div><b>${f1(t.baseline.error)}</b><span class="unit">baseline</span></div></div>`;
   }
 
-  function line(r, bestId) {
-    const pos = (v) => 100 * (Math.min(MAX, Math.max(MIN, v)) - MIN) / (MAX - MIN);
-    const a = pos(Math.min(0, r.change)), b = pos(Math.max(0, r.change));
-    const color = r.kind === "baseline" ? "base" : r.change < 0 ? "good" : "bad";
-    const folds = [0, 1, 2, 3, 4].map((k) => `<i class="${r.folds.includes(k) ? "on" : ""}"></i>`).join("");
-    return `<div class="row ${r.id === bestId ? "isbest" : ""} ${r.id === "ref" ? "isref" : ""}" title="${esc(r.label)} — error ${f1(r.error)}, change ${signed(r.change)}, ${r.folds.length}/5 folds">` +
-      `<div class="name">${r.id === bestId ? "★ " : ""}${esc(r.label)}</div>` +
-      `<div class="track"><span class="zero" style="left:${pos(0)}%"></span><span class="bar ${color}" style="left:${a}%;width:${Math.max(0.6, b - a)}%"></span></div>` +
-      `<div class="num">${signed(r.change)}</div><div class="num">${f1(r.error)}</div><div class="folds">${folds}</div></div>`;
+  function timeline(d) {
+    const h = d.history || [], head = `Best error over time<span>${d.runs} training runs</span>`;
+    if (h.length < 2) return empty("time", head);
+    plot("time", head, (W, H) => {
+      const L = 32, R = 38, T = 12, B = 22, t0 = h[0].t, t1 = Math.max(h[h.length - 1].t, Date.now() / 1000);
+      const lo = Math.floor(Math.min(...h.map((p) => p.error)) - 0.5), hi = Math.ceil(Math.max(...h.map((p) => p.error), d.tiles.baseline.error) + 0.3);
+      const x = (t) => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0), y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
+      let g = "";
+      for (let v = lo; v <= hi; v += hi - lo > 5 ? 2 : 1) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      g += `<line x1="${L}" x2="${W - R}" y1="${y(d.tiles.baseline.error)}" y2="${y(d.tiles.baseline.error)}" stroke="var(--base)" stroke-width="2"/><text x="${W - R}" y="${y(d.tiles.baseline.error) + 15}" text-anchor="end">baseline</text>`;
+      let path = `M${x(h[0].t)},${y(h[0].error)}`;
+      h.slice(1).forEach((p) => { path += `H${x(p.t)}V${y(p.error)}`; });
+      path += `H${x(t1)}`;
+      g += `<path d="${path}" fill="none" stroke="var(--best)" stroke-width="2.5" stroke-linejoin="round"/>`;
+      g += h.map((p) => `<circle cx="${x(p.t)}" cy="${y(p.error)}" r="4" fill="var(--best)" stroke="var(--card)" stroke-width="2"><title>${clock(p.t)} · ${f1(p.error)} · ${esc(p.label)}</title></circle>`).join("");
+      const last = h[h.length - 1];
+      g += `<text class="val" x="${W - R + 5}" y="${y(last.error) + 4}">${f1(last.error)}</text>`;
+      g += `<text x="${L}" y="${H - 4}">${clock(t0)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${clock(t1)}</text>`;
+      return g;
+    });
   }
 
-  function rows(d) {
-    const all = d.rows || [];
-    const bestId = d.tiles && d.tiles.best ? d.tiles.best.id : null;
-    const shown = showAll ? all : all.filter((r, i) => i < SHOWN || r.id === "ref" || r.id === "baseline" || r.id === bestId);
-    const head = `<div class="row head"><div>Experiment</div><div></div><div class="num">change</div><div class="num">error</div><div class="num">folds</div></div>`;
-    return { html: head + shown.map((r) => line(r, bestId)).join(""), hidden: all.length - shown.length, total: all.length };
-  }
-
-  function spark(values) {
-    if (!values || values.length < 2) return `<div class="muted">waiting for the first passes…</div>`;
-    const W = 320, H = 90, lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-    const x = (i) => 8 + (W - 60) * i / Math.max(1, values.length - 1), y = (v) => 12 + (H - 24) * (hi - v) / span;
-    const path = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
-    const n = values.length - 1;
-    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="error after each pass"><path d="${path}" fill="none" stroke="var(--best)" stroke-width="2" stroke-linejoin="round"/>` +
-      `<circle cx="${x(n)}" cy="${y(values[n])}" r="4" fill="var(--best)"/><text class="val" x="${x(n) + 9}" y="${y(values[n]) + 4}">${f1(values[n])}</text></svg>`;
+  function top(d) {
+    const list = d.top || [], head = `Top models<span>error · cycles</span>`;
+    if (!list.length) return empty("top", head);
+    plot("top", head, (W, H) => {
+      const L = Math.min(190, W * 0.5), R = 38, n = list.length, row = H / n, max = Math.max(...list.map((r) => r.error));
+      return list.map((r, i) => {
+        const w = (W - L - R) * r.error / max, yy = i * row + row * 0.18, hh = Math.min(18, row * 0.64);
+        const color = r.id === "baseline" ? COLOR.baseline : r.id === "ref" ? COLOR.other : COLOR.best;
+        return `<g><title>${esc(r.long)} · ${r.error.toFixed(2)}</title><text x="${L - 8}" y="${yy + hh / 2 + 4}" text-anchor="end" ${i === 0 ? 'class="val"' : ""}>${esc(r.label)}</text>` +
+          `<path d="M${L},${yy}h${w - 4}a4,4 0 0 1 4,4v${hh - 8}a4,4 0 0 1 -4,4h${-(w - 4)}z" fill="${color}"/>` +
+          `<text class="val" x="${L + w + 6}" y="${yy + hh / 2 + 4}">${f1(r.error)}</text></g>`;
+      }).join("");
+    });
   }
 
   function now(d) {
     const s = d.now;
-    if (!s) return `<div class="muted">No live run right now.</div>`;
-    const eta = s.eta_s ? ` · about ${Math.max(1, Math.round(s.eta_s / 60))} min left` : "";
-    return `<div class="name" title="${esc(s.label)}"><b>${esc(s.label)}</b></div><div class="muted">fold ${s.fold + 1} of 5 · error after each pass</div>` +
-      spark(s.epochs) + `<div class="progress"><b style="width:${100 * (s.i - 1) / s.total}%"></b></div><div class="muted">run ${s.i} of ${s.total} in this batch${eta}</div>`;
-  }
-
-  function life(d) {
-    const l = d.life;
-    if (!l) return `<div class="muted">waiting for complete results</div>`;
-    const W = 440, H = 220, L = 30, R = 14, T = 14, B = 34, n = l.bins.length;
-    const top = Math.ceil(Math.max(...l.series.flatMap((s) => s.values)) / 10) * 10;
-    const x = (i) => L + (W - L - R) * (n - 1 - i) / (n - 1), y = (v) => T + (H - T - B) * (1 - v / top);   // cycles left decreasing
-    const color = (k) => (k === "best" ? "var(--best)" : "var(--base)");
-    let g = "";
-    for (let v = 0; v <= top; v += 10) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
-    l.bins.forEach((b, i) => { if (i % 2 === 0 || i === n - 1) g += `<text x="${x(i)}" y="${H - B + 16}" text-anchor="middle">${b}</text>`; });
-    g += `<text x="${(L + W - R) / 2}" y="${H - 3}" text-anchor="middle">cycles left before failure →</text>`;
-    for (const s of l.series) {
-      g += `<path d="${s.values.map((v, i) => `${i ? "L" : "M"}${x(i)},${y(v)}`).join("")}" fill="none" stroke="${color(s.kind)}" stroke-width="2" stroke-linejoin="round"/>`;
-      g += s.values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${color(s.kind)}" stroke="var(--card)" stroke-width="2"><title>${esc(s.label)}, ${l.bins[i]} cycles left: ${f1(v)}</title></circle>`).join("");
-    }
-    const best = l.series[l.series.length - 1].values;
-    [0, n - 1].forEach((i) => { g += `<text class="val" x="${x(i)}" y="${y(best[i]) + (i === 0 ? 17 : -9)}" text-anchor="middle">${f1(best[i])}</text>`; });
-    return `<div class="legend">${l.series.map((s) => `<span><i style="background:${color(s.kind)}"></i>${esc(s.label)}</span>`).join("")}</div>` +
-      `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="mean error by cycles left">${g}</svg>`;
-  }
-
-  function latest(d) {
-    return (d.latest || []).map((r) => `<div class="last"><div class="name" title="${esc(r.label)}">${esc(r.label)}</div>` +
-      `<div class="muted">fold ${r.fold + 1}</div><div class="num">${f1(r.error)}</div></div>`).join("");
+    if (!s) return empty("now", "Now running<span>idle</span>");
+    const done = (s.i - 1) / s.total, eta = s.eta_s ? `~${Math.max(1, Math.round(s.eta_s / 60))} min left` : "";
+    const top5 = [0, 1, 2, 3, 4].map((k) => `<i class="${k <= s.fold ? "on" : ""}"></i>`).join("");
+    $("now").innerHTML = `<h2>Now running<span>${esc(s.short)}</span></h2><div class="folds" title="fold ${s.fold + 1} of 5">${top5}</div>` +
+      `<div class="plot"></div><div class="batch"><b style="width:${100 * done}%"></b></div><div class="meta"><span>run ${s.i} / ${s.total}</span><span>${eta}</span></div>`;
+    const box = $("now").querySelector(".plot");
+    if (!s.epochs || s.epochs.length < 2) { box.innerHTML = `<svg viewBox="0 0 300 100"><text x="150" y="55" text-anchor="middle">starting…</text></svg>`; return; }
+    const W = Math.max(260, box.clientWidth || 360), H = Math.max(80, box.clientHeight || 120), L = 30, R = 38, v = s.epochs;
+    const lo = Math.floor(Math.min(...v)), hi = Math.ceil(Math.max(...v)), x = (i) => L + (W - L - R) * i / 19, y = (e) => 8 + (H - 26) * (hi - e) / Math.max(1, hi - lo);
+    let g = `<line x1="${L}" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}" stroke="var(--line)"/><line x1="${L}" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}" stroke="var(--line)"/>` +
+      `<text x="${L - 6}" y="${y(lo) + 4}" text-anchor="end">${lo}</text><text x="${L - 6}" y="${y(hi) + 4}" text-anchor="end">${hi}</text><text x="${(W + L - R) / 2}" y="${H - 2}" text-anchor="middle">error after each pass</text>`;
+    g += `<path d="${v.map((e, i) => `${i ? "L" : "M"}${x(i)},${y(e)}`).join("")}" fill="none" stroke="var(--best)" stroke-width="2.5" stroke-linejoin="round"/>`;
+    const n = v.length - 1;
+    g += `<circle cx="${x(n)}" cy="${y(v[n])}" r="5" fill="var(--best)" stroke="var(--card)" stroke-width="2"/><text class="val" x="${x(n) + 9}" y="${y(v[n]) + 4}">${f1(v[n])}</text>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
   }
 
   function draw() {
-    const d = data;
-    $("tiles").innerHTML = tiles(d);
-    const r = rows(d);
-    $("rows").innerHTML = r.html;
-    $("more").hidden = !showAll && r.hidden === 0;
-    $("more").textContent = showAll ? "Show top experiments" : `Show all ${r.total}`;
-    $("now").innerHTML = now(d);
-    $("life").innerHTML = life(d);
-    $("latest").innerHTML = latest(d);
-    const fresh = d.now || (d.latest && d.latest[0] && Date.now() / 1000 - d.latest[0].when < 90);
-    $("state").className = "pill" + (fresh ? " live" : "");
-    $("state").lastElementChild.textContent = (fresh ? "Running" : "Idle") + " · " + new Date().toLocaleTimeString("en-GB");
+    if (!data) return;
+    bar(data); life(data); kpi(data); timeline(data); top(data); now(data);
   }
 
   async function poll() {
     try {
       const res = await fetch("data.json", { cache: "no-store" });
       const d = await res.json();
-      if (res.ok) { data = d; draw(); }
+      if (res.ok) {
+        if (data && d.ui !== data.ui) return location.reload();
+        data = d; draw();
+      }
     } catch (err) {
-      $("state").className = "pill";
-      $("state").lastElementChild.textContent = "Server unreachable";
+      $("bar").innerHTML = `<div class="empty">Server unreachable</div>`;
       console.error(err);
     }
     setTimeout(poll, 3000);
   }
 
-  $("more").addEventListener("click", () => { showAll = !showAll; draw(); });
+  if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", draw);
   poll();
 })();

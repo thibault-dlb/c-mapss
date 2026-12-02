@@ -143,28 +143,78 @@ def by_life(name, runs):
     return out
 
 
-def now_status():
+def short(name):
+    """Very short English name, for the charts."""
+    if "+" in name:
+        return " & ".join(short(p) for p in name.split("+"))
+    if name == "ref":
+        return "Yesterday's net"
+    if name == "baseline":
+        return "Baseline"
+    if name in BASELINES:
+        g = BASELINES[name]
+        return "Trees+offsets" if g["delta"] else ("Trees" if len(g["spans"]) < 2 else "Trees, long view")
+    spec = VARIANTS.get(name)
+    if spec is None:
+        return name
+    extra = [w for w in label(name).replace("Network: ", "").split(", ") if w != "start offsets"]
+    return ("Net+offsets" if spec["delta"] else "Net") + (f" ({extra[0]})" if extra else "")
+
+
+def read_json(name, default):
     try:
-        s = json.loads((OUT / "status.json").read_text(encoding="utf-8"))
+        return json.loads((OUT / name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        return default
+
+
+def now_status():
+    s = read_json("status.json", None)
+    if not s or not s.get("running") or time.time() - s.get("updated", 0) > 180:
         return None
-    if not s.get("running") or time.time() - s.get("updated", 0) > 180:
-        return None
-    s["label"] = label(s["name"])
+    s["short"] = short(s["name"])
     return s
 
 
-def latest(index, n=6):
-    files = sorted((OUT / "meta").glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)[:n]
-    out = []
-    for f in files:
-        i = index.get(f.stem)
-        if i:
-            rul, w = fold_data(i["fold"])
-            p = prediction(f.stem)
-            out.append({"label": label(i["variant"]), "fold": i["fold"], "when": f.stat().st_mtime,
-                        "error": float(np.sqrt((w * (p - rul) ** 2).sum() / w.sum()))})
+def finished_at(name, runs):
+    """Moment where an experiment first had its five folds (a blend: the last of its parts)."""
+    if "+" in name:
+        return max(finished_at(p, runs) for p in name.split("+"))
+    return max(min((OUT / "pred" / f"{key}.npy").stat().st_mtime for key in runs[name][k]) for k in FOLDS)
+
+
+def history(full, runs):
+    """Steps of the best error over time: [{t, error, label}], one point per improvement."""
+    out, best = [], float("inf")
+    for t, r in sorted(((finished_at(r["id"], runs), r) for r in full), key=lambda x: x[0]):
+        if r["error"] < best - 1e-9:
+            best = r["error"]
+            out.append({"t": t, "error": r["error"], "label": short(r["id"])})
     return out
+
+
+def final_life(name):
+    """Mean absolute error per bin on the final test, once `campaign.py final` has saved the predictions."""
+    dest = OUT / "final"
+    if not name or not (dest / "test.npz").exists():
+        return None
+    rul = np.load(dest / "test.npz")["rul"]
+
+    def mean_prediction(n):
+        if "+" in n:
+            parts = [mean_prediction(p) for p in n.split("+")]
+            return None if any(p is None for p in parts) else np.mean(parts, axis=0)
+        files = list(dest.glob(f"{n}__seed*.npy"))
+        return np.mean([np.load(f) for f in files], axis=0) if files else None
+
+    series = []
+    for n, text, k in (("baseline", "Original baseline", "baseline"), (name, "Final model", "best")):
+        p = mean_prediction(n)
+        if p is None:
+            return None
+        series.append({"label": text, "kind": k, "values": [float(np.abs(p - rul)[(rul >= lo) & (rul < hi)].mean())
+                                                            for lo, hi in zip(EDGES[:-1], EDGES[1:])]})
+    return {"source": "final test, 707 engines", "bins": [f"{lo}-{hi - 1}" for lo, hi in zip(EDGES[:-1], EDGES[1:])], "series": series}
 
 
 def build():
@@ -172,25 +222,36 @@ def build():
     runs = {}
     for key, i in index.items():
         runs.setdefault(i["variant"], {}).setdefault(i["fold"], []).append(key)
+    plan = read_json("plan.json", {"steps": []})
+    status = now_status()
+    for step in plan.get("steps", []):
+        if step.get("state") == "active" and status:
+            step["progress"] = (status["i"] - 1) / status["total"]
     if "ref" not in runs:
-        return {"rows": [], "runs": len(index)}
+        return {"runs": len(index), "plan": plan, "now": status}
     ref = errors("ref", runs)
-    singles = [r for r in (row(n, runs, ref) for n in runs) if r and len(r["folds"]) >= 2]
-    nets = sorted((r for r in singles if r["kind"] in ("network", "ref")), key=lambda r: r["change"])[:4]
-    trees = sorted((r for r in singles if r["kind"] == "trees"), key=lambda r: r["change"])[:2]
-    blends = [r for r in (row(f"{a['id']}+{b['id']}", runs, ref) for a in nets for b in trees) if r and len(r["folds"]) >= 2]
-    rows = sorted(singles + blends, key=lambda r: r["change"])
-    full = [r for r in rows if len(r["folds"]) == len(FOLDS)]
-    best = min(full, key=lambda r: r["error"]) if full else None
-    pick = {r["id"]: r for r in rows}
-    life = None
-    if best and "baseline" in pick and len(pick["baseline"]["folds"]) == len(FOLDS):
-        life = {"bins": [f"{lo}-{hi - 1}" for lo, hi in zip(EDGES[:-1], EDGES[1:])],
+    singles = [r for r in (row(n, runs, ref) for n in runs) if r]
+    full = [r for r in singles if len(r["folds"]) == len(FOLDS)]
+    nets = sorted((r for r in full if r["kind"] in ("network", "ref")), key=lambda r: r["error"])[:5]
+    trees = sorted((r for r in full if r["kind"] == "trees"), key=lambda r: r["error"])[:3]
+    full += [row(f"{a['id']}+{b['id']}", runs, ref) for a in nets for b in trees]
+    full.sort(key=lambda r: r["error"])
+    pick = {r["id"]: r for r in full}
+    best = full[0]
+    best_of = {}                                              # une seule ligne par nom court : la meilleure
+    for r in full:
+        best_of.setdefault(short(r["id"]), r)
+    shown = list(best_of.values())[:6]
+    shown += [pick[n] for n in ("ref", "baseline") if n in pick and pick[n] not in shown]
+    top = [{"id": r["id"], "label": short(r["id"]), "long": r["label"], "error": r["error"]} for r in shown]
+    life = final_life(plan.get("final_model"))
+    if life is None and "baseline" in pick:
+        life = {"source": "validation", "bins": [f"{lo}-{hi - 1}" for lo, hi in zip(EDGES[:-1], EDGES[1:])],
                 "series": [{"label": "Original baseline", "kind": "baseline", "values": by_life("baseline", runs)},
-                           {"label": "Best model", "kind": "best", "values": by_life(best["id"], runs)}]}
-    return {"updated": time.time(), "runs": len(index), "experiments": len(runs), "rows": rows,
-            "tiles": {"best": best, "ref": pick.get("ref"), "baseline": pick.get("baseline")},
-            "now": now_status(), "latest": latest(index), "life": life}
+                           {"label": "Best model so far", "kind": "best", "values": by_life(best["id"], runs)}]}
+    ui = max(f.stat().st_mtime for f in (VIZ / "dashboard").glob("*.*"))      # la page se recharge si elle a changé
+    return {"ui": ui, "runs": len(index), "plan": plan, "now": status, "top": top, "life": life, "history": history(full, runs),
+            "tiles": {"best": best, "ref": pick.get("ref"), "baseline": pick.get("baseline")}}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
