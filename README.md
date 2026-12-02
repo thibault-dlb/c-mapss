@@ -43,7 +43,8 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 ### Architecture
 
 1. **Baseline (faite) :** Gradient Boosting sur des statistiques calculées sur la fenêtre, plus les conditions de vol. Elle sert de point de comparaison.
-2. **Modèle principal (entraîné le 2026-12-01) :** un petit réseau CNN 1D suivi d'un GRU (ou LSTM), avec une tête RUL et une tête de classification du régime de panne.
+2. **Réseau :** un petit CNN 1D suivi d'un GRU, avec une tête RUL et une tête de classification du régime de panne.
+3. **Modèle final (2026-12-02) :** la moyenne de ce réseau et d'un Gradient Boosting enrichi.
 
 ### Évaluation
 
@@ -90,7 +91,10 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `viz/entrainement/`, `viz/lib/record.js` | Tableau de bord d'entraînement en direct (`live.html`) et vidéo grand public (`index.html`) |
 | `viz/evolution/` | Vidéo simple « ce qui évolue pendant l'entraînement » (forme fixe, filtres, prédictions, erreur), rejouée depuis une copie du journal réel de l'essai |
 | `cmapss/search.py` | Espace de recherche d'hyperparamètres, tirage reproductible, classement pli par pli |
-| `tests/` | Tests `pytest` (104 ; ceux du GPU sont ignorés sans CUDA) |
+| `docs/amelioration.md`, `scripts/campaign.py` | Campagne d'amélioration : protocole, pistes essayées, résultats ; banc d'essai |
+| `scripts/dashboard.py`, `viz/dashboard/` | Tableau de bord des essais (anglais) |
+| `scripts/graphe_erreur.py`, `reports/figures/erreur_selon_vols_restants.png` | Erreur moyenne selon les vols restants |
+| `tests/` | Tests `pytest` (ceux du GPU sont ignorés sans CUDA) |
 | `docs/plan.md` | Plan du projet et décisions en suspens |
 | `docs/journal.md` | Journal chronologique des actions réalisées |
 
@@ -104,12 +108,15 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 - Chargeur par pli, métriques et baseline faits, avec leurs deux vidéos (`docs/baseline.md`) : score à battre RMSE 21,67 sur le test, plafond de RUL 150.
 - **Réseau entraîné le 2026-12-01** (recherche évolutive, validation croisée, 5 modèles finaux ; détail dans `docs/reseau.md`). Tout nouvel entraînement ne se lance qu'avec l'accord de l'utilisateur.
 
-  | RMSE sur le test (cycles) | FD001 | FD002 | FD003 | FD004 | Total |
-  |---|---|---|---|---|---|
-  | Baseline | **15,9** | 23,7 | **16,6** | 23,2 | 21,7 |
-  | Réseau (ensemble de 5) | 17,5 | **19,9** | 18,8 | **19,6** | **19,3** |
+- **Campagne d'amélioration du 2026-12-02** (`docs/amelioration.md`) : le modèle final, moyenne du réseau (avec l'écart de chaque capteur au début de vie) et d'un Gradient Boosting qui regarde plusieurs longueurs d'historique, **bat la référence sur les quatre jeux**.
 
-  Le réseau est meilleur au total et sur les jeux à 6 conditions, moins bon sur les jeux à une condition. Score PHM08 à égalité (8 816 contre 8 897). Il reconnaît mal le mode de panne sur FD003 et FD004.
+  | RMSE sur le test (cycles) | FD001 | FD002 | FD003 | FD004 | Total | Score PHM08 |
+  |---|---|---|---|---|---|---|
+  | Baseline d'origine | 15,9 | 23,7 | 16,6 | 23,2 | 21,7 | 8 897 |
+  | Réseau du 2026-12-01, erreur de taux corrigée | 17,2 | 19,7 | 18,3 | 19,4 | 19,1 | 8 463 |
+  | **Modèle final** | **14,3** | **19,1** | **15,9** | **18,6** | **17,9** | **5 998** |
+
+  Le mode de panne reste mal reconnu sur FD003 et FD004.
 - Exigence : normalisation et entraînement doivent être visuels et filmables (voir `docs/plan.md`). Fait pour la normalisation, les fenêtres, les métriques, la baseline et l'entraînement (tableau de bord en direct utilisé pendant l'entraînement complet ; vidéo finale à faire).
 - Environnement Python configuré (`.venv`, voir `requirements.txt` et `docs/plan.md`).
 

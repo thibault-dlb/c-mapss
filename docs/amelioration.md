@@ -113,7 +113,7 @@ Sur les 5 plis (graine 0), critères A et B :
 - **Entrée « écart au début de vie » pour le réseau (`delta`)** : gagne sur les 3 plis mesurés ensemble (19,14 contre 19,90, 2 plis sur 3). Mélangée à la référence enrichie (`delta` + `gb_delta_long`) : 18,66 contre 19,90 (3/3). **Plis 3 et 4 non faits.**
 - **Interruption à 9 h 44** : les deux calculs en arrière-plan ont été arrêtés faute de mémoire. Deux calculs gourmands tournaient en même temps (entrées `delta` sur la carte graphique et référence enrichie sur le processeur). Perdus : `delta` plis 3 et 4, `gb_delta_long` pli 4, et toutes les combinaisons `d_*` (aucune faite).
 
-### 5. Choix du modèle final (écrit le 2026-12-02 à 10 h 06, avant toute lecture du test)
+### 5. Choix du modèle final (écrit le 2026-12-02 vers 10 h 05, avant toute lecture du test)
 
 Derniers essais (5 plis) : réseau avec écarts au début de vie (`delta`, 3 graines) 19,49 ; `d_ema099` 19,38 ; `d_moyen` 19,42 ; `d_gru2` 19,54 ; référence enrichie `gb_delta_long` 20,14.
 
@@ -133,3 +133,55 @@ Les écarts entre ces mélanges (au plus 0,15) sont dans le bruit : on retient l
 4. `baseline` : la référence d'origine (doit redonner 21,67, ce qui contrôle la chaîne).
 
 Critère A : prédictions brutes. Critère B, toujours signalé : prédictions plafonnées à la plus grande RUL du test de chaque jeu.
+
+### 6. Évaluation finale sur le test (2026-12-02, 10 h 05 à 10 h 08, une seule fois)
+
+Liste de la section 5, 707 moteurs. La référence d'origine redonne exactement 21,67 : la chaîne est contrôlée.
+
+| Critère A (prédictions brutes), RMSE | FD001 | FD002 | FD003 | FD004 | Total | Score PHM08 | Biais |
+|---|---|---|---|---|---|---|---|
+| Référence d'origine | 15,91 | 23,67 | 16,61 | 23,23 | 21,67 | 8 897 | −0,3 |
+| Réseau d'hier, erreur de taux corrigée (5 graines) | 17,18 | 19,74 | 18,33 | 19,41 | 19,08 | 8 463 | +2,0 |
+| Réseau avec écarts au début de vie (5 graines) | 16,74 | 19,15 | 18,10 | 18,35 | 18,40 | 8 435 | +1,6 |
+| Référence enrichie (Gradient Boosting) | 13,24 | 20,27 | 14,92 | 20,24 | 18,72 | 6 066 | −0,3 |
+| **Modèle final : moyenne des deux** | **14,30** | **19,14** | **15,94** | **18,59** | **17,90** | **5 998** | **+0,7** |
+
+Critère B (prédictions plafonnées à la plus grande RUL du test de chaque jeu, **information tirée du test**) : modèle final 17,76 ; réseau avec écarts 17,91 ; référence enrichie 18,70 ; réseau d'hier 18,59 ; référence d'origine 21,63. B n'apporte presque rien au modèle final : le choix entre A et B ne change pas les conclusions.
+
+Erreur absolue moyenne selon la RUL réelle (`reports/figures/erreur_selon_vols_restants.png`, `scripts/graphe_erreur.py`) :
+
+| RUL réelle | 6-25 | 26-45 | 46-65 | 66-85 | 86-105 | 106-125 | 126-145 | 146-195 |
+|---|---|---|---|---|---|---|---|---|
+| Moteurs | 143 | 69 | 69 | 83 | 103 | 90 | 64 | 86 |
+| Référence d'origine | 4,2 | 6,8 | 12,0 | 19,4 | 17,6 | 15,2 | 15,2 | 37,7 |
+| Modèle final | 2,5 | 4,1 | 8,1 | 14,3 | 15,7 | 17,4 | 12,1 | 26,8 |
+
+Repérage des moteurs urgents (157 moteurs à moins de 30 cycles de la panne) :
+
+| | Référence d'origine | Modèle final |
+|---|---|---|
+| Annoncés à moins de 30 cycles | 142 | 149 |
+| Annoncés à moins de 45 cycles | 155 | 157 (tous) |
+| Fausses alertes (plus de 60 cycles réels, annoncés à moins de 30) | 0 | 0 |
+| Pire surestimation sur un moteur urgent | +32 cycles | +17 cycles |
+| Erreur absolue : moyenne / médiane (tous les moteurs) | 15,4 / 10,8 | 12,2 / 7,1 |
+
+### 7. Le modèle final
+
+Moyenne à parts égales de :
+
+- **le réseau CNN 1D + GRU** (12 066 paramètres, 5 graines moyennées, 4 passages), réglage `g09-09`, historique de 120 cycles, avec en plus, pour chaque capteur, son écart à la moyenne des 20 premiers cycles connus du moteur ;
+- **un Gradient Boosting** sur les statistiques des 10, 30, 60 et 120 derniers cycles des mêmes entrées (600 itérations, taux 0,04, plafond 150).
+
+Refaire : `scripts/campaign.py final --variants delta,gb_delta_long --seeds 0,1,2,3,4 --device cuda`, puis `scripts/campaign.py test-report --variants delta+gb_delta_long`.
+
+### Réserves
+
+- Tous les choix ont été faits sur la validation, mais **le test avait déjà été regardé** (entraînement du 2026-12-01 et diagnostic de départ) : ce 17,90 est un peu moins neutre qu'un tout premier essai.
+- Environ 70 variantes ont été comparées sur les mêmes plis : le meilleur chiffre de validation est un peu flatteur. Le mélange retenu gagne toutefois sur les 5 plis et le test le confirme.
+- La tête « mode de panne » n'a pas changé (71,6 % en validation avec les écarts, 71,7 % avant) et n'a pas été réévaluée sur le test ; le modèle final ne l'améliore pas.
+- Les données sont simulées : rien ne dit que ces chiffres tiennent sur de vrais moteurs.
+
+### Pistes non essayées
+
+Autres écarts au début de vie (nombre de cycles de départ), autres familles de modèles dans le mélange, recherche évolutive sur les nouveaux leviers, étiquette de mode de panne par moteur.

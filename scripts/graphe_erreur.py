@@ -68,7 +68,7 @@ def main():
     for i in range(len(x)):                                       # valeurs : le plus haut au-dessus, le plus bas en dessous
         ref, mod = series[0][2][i], series[1][2][i]
         for v, up in ((ref, ref >= mod), (mod, mod > ref)):
-            ax.annotate(f"{v:.0f}", (x[i], v), textcoords="offset points", xytext=(0, 9 if up else -17), ha="center",
+            ax.annotate(f"{v:.1f}".replace(".", ","), (x[i], v), textcoords="offset points", xytext=(0, 9 if up else -17), ha="center",
                         fontsize=10, color=INK)
     ax.set_xlim(204, -2)                                          # vols restants décroissants : la panne est à droite
     ax.set_ylim(0, top * 1.18)
@@ -88,6 +88,7 @@ def main():
     ax.set_title(note, loc="left", fontsize=10, color=INK2, pad=26)
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=2, frameon=False, fontsize=10, handlelength=1.6, borderaxespad=0.2)
     fig.tight_layout()
+    fig._suptitle.set_x(ax.get_position().x0)                     # titre aligné avec le sous-titre
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, facecolor=SURFACE)
     print(f"{'vols restants':<14}{'moteurs':>8}" + "".join(f"{s[0][:26]:>30}" for s in series))
