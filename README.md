@@ -126,6 +126,7 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 .\.venv\Scripts\python.exe scripts\baseline.py --all                 # validation croisée (plusieurs minutes), test, journaux
 .\.venv\Scripts\python.exe scripts\record_viz.py --page metriques/index.html   # vidéo des métriques (puis baseline/index.html)
 .\.venv\Scripts\python.exe scripts\serve_viz.py --path entrainement/live.html   # tableau de bord d'entraînement en direct
+.\.venv\Scripts\python.exe scripts\dashboard.py                                  # tableau de bord des essais (anglais), localhost:8765/dashboard/
 .\.venv\Scripts\python.exe scripts\record_viz.py --page evolution/index.html     # vidéo « ce qui évolue » (journal réel de l'essai, 64 s)
 # Entraînement (à ne lancer qu'avec l'accord de l'utilisateur) : scripts\train.py --search --dry-run (plan sans rien lancer) | --search | --cv | --final | --smoke (voir docs/reseau.md)
 ```

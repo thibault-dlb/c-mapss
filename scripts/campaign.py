@@ -122,6 +122,33 @@ def save_run(index, key, pred, truth, info):
     tmp.replace(OUT / "meta" / f"{key}.json")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# État de l'entraînement en cours, lu par scripts/dashboard.py
+def write_status(**fields):
+    try:
+        tmp = OUT / "status.tmp"
+        tmp.write_text(json.dumps({**fields, "updated": time.time()}), encoding="utf-8")
+        tmp.replace(OUT / "status.json")
+    except OSError:                     # fichier lu au même instant : le tableau de bord ne doit jamais arrêter un calcul
+        pass
+
+
+class LiveStatus:
+    """Se présente comme un journal à `train_run` : note l'erreur de validation après chaque époque."""
+
+    def __init__(self, **fields):
+        self.fields = {**fields, "running": True, "epochs": []}
+        write_status(**self.fields)
+
+    def log(self, type_, **f):
+        if type_ == "epoch" and "rmse_moteur" in f:
+            self.fields["epochs"].append(round(float(f["rmse_moteur"]), 3))
+            write_status(**self.fields)
+
+    def close(self):
+        pass
+
+
 def run(names, folds, seeds, device, epochs, patience):
     import torch
     from cmapss.baseline import make_regressor, window_features
@@ -159,6 +186,9 @@ def run(names, folds, seeds, device, epochs, patience):
         m = fd.val_in_range
         truth = (fd.val.rul[m], np.asarray(fd.val.engine_id[m]), fd.val.end_cycle[m])
         t0 = time.perf_counter()
+        done = time.time() - t_start
+        status = LiveStatus(name=name, fold=fold, seed=seed, i=i, total=len(todo),
+                            eta_s=done / (i - 1) * (len(todo) - i + 1) if i > 1 else None)
         if name in BASELINES:
             g = BASELINES[name]
             stats = lambda X: np.concatenate([window_features(X[:, -n:]) for n in g["spans"]], axis=1)
@@ -170,7 +200,7 @@ def run(names, folds, seeds, device, epochs, patience):
         else:
             cfg = train_config(VARIANTS[name]["set"], preset=name, seed=seed, max_epochs=epochs, patience=patience,
                                stop_on="rmse_moteur")
-            res, model = train_run(data, cfg, device=device)
+            res, model = train_run(data, cfg, journal=status, device=device)
             pred, _ = predict(model, data.X_va, device, cap=cfg.cap)
             info = {"variant": name, "fold": fold, "seed": seed, "context": context, "delta": delta, "config": cfg.to_dict(),
                     "best_epoch": res["best_epoch"], "epochs_run": res["epochs_run"], "n_params": res["n_params"],
@@ -181,6 +211,7 @@ def run(names, folds, seeds, device, epochs, patience):
         el = time.time() - t_start
         print(f"  [{i}/{len(todo)}] {name} pli {fold} graine {seed} : RMSE façon test {e['rmse']:.2f} (biais {e['bias']:+.1f}), "
               f"{info['seconds']:.0f} s ; reste environ {el / i * (len(todo) - i) / 60:.0f} min", flush=True)
+    write_status(running=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
