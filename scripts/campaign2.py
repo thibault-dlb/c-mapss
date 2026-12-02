@@ -8,7 +8,6 @@ Git). Un entraînement déjà fait est sauté : on peut interrompre et reprendre
 les actions `final` et `test-report`, réservées à la toute fin.
 """
 import argparse
-import ctypes
 import json
 import sys
 import time
@@ -36,6 +35,11 @@ def w(**p):
 def s(**p):
     """Modèle séquentiel sur toute la vie (cmapss.seqnet.SeqConfig)."""
     return {"kind": "seq", **p}
+
+
+def sim(**p):
+    """Méthode par ressemblance (cmapss.similarity)."""
+    return {"kind": "sim", **p}
 
 
 def t(learner, params, spans=SPANS, delta=True, groups=(), cap=150, alpha=0.0):
@@ -71,6 +75,12 @@ EXPS = {
     "s_gru": s(),
     "s_tcn": s(body="tcn"),
     "s_gru_noage": s(inputs="base+delta"),
+    # le modèle séquentiel progressait encore à 60 passages
+    "s_gru_e120": s(epochs=120), "s_gru_e220": s(epochs=220), "s_tcn_e150": s(body="tcn", epochs=150),
+    # par ressemblance
+    "r_base": sim(),
+    "r_k30": sim(k=30), "r_k300": sim(k=300), "r_l30": sim(length=30), "r_l120": sim(length=120, stride=5),
+    "r_age0": sim(age_weight=0.0), "r_age3": sim(age_weight=3.0), "r_h1": sim(n_extra=0), "r_h5": sim(n_extra=4),
 }
 
 
@@ -143,13 +153,15 @@ def fit(spec, split, fold, seed, device):
             return np.asarray(predict(Z), dtype=np.float32)
 
         return (None if rows is None else pred), info, other
+    if kind == "sim":
+        from cmapss.similarity import predict
+        pred, info = (None, {"seconds": 0.0}) if rows is None else predict(tab, ends, rows, device=device, **spec)
+
+        def other(tb):
+            return predict(tab, ends, np.arange(len(tb.rul)), query=tb, device=device, **spec)[0]
+
+        return pred, info, other
     raise ValueError(f"genre d'essai inconnu : {kind}")
-
-
-def keep_awake(on=True):
-    """Demande à Windows de ne pas mettre le PC en veille pendant les calculs (annulé à la fin du processus)."""
-    if sys.platform == "win32":
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if on else 0x80000000)
 
 
 def run(names, splits, folds, seeds, device):
@@ -165,7 +177,6 @@ def run(names, splits, folds, seeds, device):
     if all(exps[n]["kind"] == "tab" for n in names):
         todo.sort(key=key)
     print(f"{len(todo)} entraînements à faire", flush=True)
-    keep_awake()
     start, failed = time.time(), set()
     for i, (sp, k, n, sd) in enumerate(todo, 1):
         if n in failed:
@@ -189,7 +200,6 @@ def run(names, splits, folds, seeds, device):
         el = time.time() - start
         print(f"[{i}/{len(todo)}] {sp} {n} pli {k} graine {sd} : RMSE {m['rmse']:.2f} (6-125 : {m['rmse_125']:.2f}, "
               f"biais {m['bias']:+.1f}), {info['seconds']:.0f} s, reste ~{el / i * (len(todo) - i) / 60:.0f} min", flush=True)
-    keep_awake(False)
     print("TERMINE", flush=True)
 
 
@@ -266,7 +276,6 @@ def final(names, seeds, device):
     exps = experiments()
     dest = OUT / "final"
     dest.mkdir(parents=True, exist_ok=True)
-    keep_awake()
     for n in names:
         for sd in seeds:
             out = dest / f"{n}__s{sd}.npy"
@@ -278,7 +287,6 @@ def final(names, seeds, device):
             np.save(out, np.asarray(pred, dtype=np.float32))
             out.with_suffix(".json").write_text(json.dumps({**info, "spec": exps[n]}), encoding="utf-8")
             print(f"{n} graine {sd} : prédictions de test enregistrées ({info['seconds']:.0f} s)", flush=True)
-    keep_awake(False)
     print("TERMINE", flush=True)
 
 

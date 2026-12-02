@@ -26,3 +26,24 @@ Point de départ : le modèle final de la première campagne (`amelioration.md`)
 7. Estimation d'une fourchette, et version « prudente » pour le score de sécurité PHM08.
 
 ## Résultats
+
+### 1. Première vague (2026-12-02 au soir, découpage A, 1 entraînement par modèle)
+
+**Le nombre de vols déjà réalisés** (demandé aussi par l'utilisateur) :
+
+| Modèle | sans | avec | écart [IC 95 %] | plis gagnés |
+|---|---|---|---|---|
+| réseau à fenêtre (4 passages) | 19,53 | 17,96 | −1,57 [−1,97 ; −1,20] | 5/5 |
+| réseau à fenêtre (8 passages) | 20,49 | 18,61 | −1,88 [−2,43 ; −1,36] | 4/5 |
+| modèle séquentiel sur toute la vie | 21,97 | 18,96 | −3,01 [−3,46 ; −2,60] | 5/5 |
+| arbres de la première campagne | 20,19 | 19,21 | −0,98 [−1,17 ; −0,78] | 5/5 |
+
+La première campagne reste reproduite : réseau 19,53 (alors 19,49), arbres 20,19 (alors 20,14).
+
+**Arbres avec toutes les variables** (historique complet, moyennes lissées, niveau de départ, âge) : XGBoost 18,56, LightGBM 18,57, CatBoost 18,64, avec un net avantage sur les moteurs qui se dégradent (RUL 6-125 : environ 13,1 contre 15,1 pour le réseau). Perceptron : 27,4, mal réglé (à revoir).
+
+**Mélanges** (aucun réentraînement) : réseau + XGBoost + modèle séquentiel 17,28, contre 18,93 pour l'ancien modèle final reconstitué. Poids appris : 17,25, pas mieux qu'une moyenne simple.
+
+**Échec** : la cohérence dans le temps (moyenner la prédiction du jour avec les prédictions passées, diminuées du nombre de vols écoulés) dégrade l'erreur (17,28 → 18,05 ou pire). Les poids appris donnent un poids nul aux vols passés.
+
+**Courbes** : le réseau à fenêtre est au mieux vers le 3e passage puis surapprend (17,07 → 18,31 au 8e, pli 0) ; le modèle séquentiel progressait encore à 60 passages.
