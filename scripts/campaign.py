@@ -58,9 +58,26 @@ VARIANTS = {
     "moyen": v(size="moyen"), "grand": v(size="grand"), "noyau3": v(kernel=3), "noyau9": v(kernel=9),
     "attn": v(arch="attn"), "mean": v(arch="mean"), "lstm": v(arch="lstm"), "gru2": v(arch="gru2"),
     "tcn": v(arch="tcn"), "cnn": v(arch="cnn"), "transformer": v(arch="transformer"),
+    # deuxième vague : optimisation
+    "lr001": v(lr=0.001), "lr01": v(lr=0.01), "lot64": v(batch_size=64), "lot512": v(batch_size=512),
+    "ema0": v(ema=0.0), "ema099": v(ema=0.99), "constant": v(sched="none"), "cos8": v(sched_epochs=8),
+    "wd0": v(weight_decay=0.0), "wd01": v(weight_decay=0.01),
 }
-BASELINES = {"baseline": {"cap": 150, "alpha": 0.0}, "baseline175": {"cap": 175, "alpha": 0.0},
-             "baseline_poids": {"cap": 150, "alpha": 1.0}}
+
+
+def b(cap=150, alpha=0.0, context=None, delta=False, spans=(30,), iters=200, lr=0.1):
+    """Une variante de la méthode de référence (Gradient Boosting) : statistiques sur les `spans` derniers cycles."""
+    return {"cap": cap, "alpha": alpha, "context": context, "delta": delta, "spans": list(spans), "iters": iters, "lr": lr}
+
+
+LONG = {"context": 120, "spans": (10, 30, 60, 120)}
+BASELINES = {
+    "baseline": b(), "baseline175": b(cap=175), "baseline_poids": b(alpha=1.0),
+    "gb_120": b(context=120, spans=(30, 120)), "gb_multi": b(**LONG), "gb_multi175": b(cap=175, **LONG),
+    "gb_multi_delta": b(delta=True, **LONG), "gb_multi_long": b(iters=600, lr=0.04, **LONG),
+}
+# Plus grande RUL de chaque jeu de test (RUL_FD00x). Information tirée du test : sert uniquement au critère B.
+TEST_MAX = {"FD001": 145, "FD002": 195, "FD003": 145, "FD004": 195}
 
 
 def run_key(name, fold, seed):
@@ -68,14 +85,13 @@ def run_key(name, fold, seed):
 
 
 def load_index():
+    """{clé: description} de tous les entraînements faits : un fichier par entraînement (plusieurs processus peuvent écrire
+    en même temps), plus l'ancien index unique du début de la campagne."""
     f = OUT / "index.json"
-    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
-
-
-def save_index(index):
-    tmp = OUT / "index.tmp"
-    tmp.write_text(json.dumps(index, indent=1), encoding="utf-8")
-    tmp.replace(OUT / "index.json")
+    index = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+    for m in sorted((OUT / "meta").glob("*.json")):
+        index[m.stem] = json.loads(m.read_text(encoding="utf-8"))
+    return index
 
 
 def save_run(index, key, pred, truth, info):
@@ -90,7 +106,9 @@ def save_run(index, key, pred, truth, info):
             raise RuntimeError(f"les fenêtres de validation du pli {fold} diffèrent d'une variante à l'autre")
     np.save(OUT / "pred" / f"{key}.npy", np.asarray(pred, dtype=np.float32))
     index[key] = info
-    save_index(index)
+    tmp = OUT / "meta" / f"{key}.tmp"
+    tmp.write_text(json.dumps(info, indent=1), encoding="utf-8")
+    tmp.replace(OUT / "meta" / f"{key}.json")
 
 
 def run(names, folds, seeds, device, epochs, patience):
@@ -104,6 +122,7 @@ def run(names, folds, seeds, device, epochs, patience):
     from cmapss.windows import FEATURES, cap_rul
 
     (OUT / "pred").mkdir(parents=True, exist_ok=True)
+    (OUT / "meta").mkdir(parents=True, exist_ok=True)
     index = load_index()
     todo = []
     for name in names:
@@ -113,7 +132,8 @@ def run(names, folds, seeds, device, epochs, patience):
             for s in (seeds if name in VARIANTS else [0]):
                 if run_key(name, k, s) not in index:
                     todo.append((name, k, s))
-    data_of = lambda n: (VARIANTS[n]["context"], VARIANTS[n]["delta"]) if n in VARIANTS else (None, False)
+    spec = lambda n: VARIANTS[n] if n in VARIANTS else BASELINES[n]
+    data_of = lambda n: (spec(n)["context"], spec(n)["delta"])
     todo.sort(key=lambda t: (str(data_of(t[0])), t[1], names.index(t[0]), t[2]))    # même préparation de données à la suite
     print(f"{len(todo)} entraînements à faire", flush=True)
     train = load_all("train")
@@ -129,11 +149,13 @@ def run(names, folds, seeds, device, epochs, patience):
         truth = (fd.val.rul[m], np.asarray(fd.val.engine_id[m]), fd.val.end_cycle[m])
         t0 = time.perf_counter()
         if name in BASELINES:
-            b = BASELINES[name]
-            w = engine_weights(data.eng_tr, b["alpha"]) if b["alpha"] else None
-            reg = make_regressor().fit(window_features(data.X_tr), cap_rul(data.rul_tr, b["cap"]), sample_weight=w)
-            pred = reg.predict(window_features(data.X_va))
-            info = {"variant": name, "fold": fold, "seed": seed, **b}
+            g = BASELINES[name]
+            stats = lambda X: np.concatenate([window_features(X[:, -n:]) for n in g["spans"]], axis=1)
+            w = engine_weights(data.eng_tr, g["alpha"]) if g["alpha"] else None
+            reg = make_regressor(max_iter=g["iters"], learning_rate=g["lr"])
+            reg.fit(stats(data.X_tr), cap_rul(data.rul_tr, g["cap"]), sample_weight=w)
+            pred = reg.predict(stats(data.X_va))
+            info = {"variant": name, "fold": fold, "seed": seed, **g}
         else:
             cfg = train_config(VARIANTS[name]["set"], preset=name, seed=seed, max_epochs=epochs, patience=patience,
                                stop_on="rmse_moteur")
@@ -181,6 +203,10 @@ def fold_metrics(name, fold, index, seeds=None):
                "rmse": evaluate(p, rul)["rmse"]}
         for fd in SUBSETS:
             row[fd] = evaluate_engines(p[sub == fd], rul[sub == fd], eng[sub == fd])["rmse"]
+        limit = np.array([TEST_MAX[s] for s in sub], dtype=float)           # critère B : plages et plafonds du test, par jeu
+        keep = rul <= limit
+        row["rmse_B"] = evaluate_engines(np.minimum(p, limit)[keep], rul[keep], eng[keep])["rmse"]
+        row["bias_B"] = evaluate_engines(np.minimum(p, limit)[keep], rul[keep], eng[keep])["bias"]
         for label, mask in (("court", end < 120), ("long", end >= 120)):
             x = evaluate_engines(p[mask], rul[mask], eng[mask])
             row[f"rmse_{label}"], row[f"bias_{label}"] = x["rmse"], x["bias"]
@@ -198,23 +224,30 @@ def summary(name, index, folds, seeds=None):
     out = {k: float(np.mean([p[k] for p in per])) for k in per[0]}
     out["score_moteur"] = float(np.sum([p["score_moteur"] for p in per]))        # total sur tous les moteurs
     out["per_fold"] = [p["rmse_moteur"] for p in per]
+    out["per_fold_B"] = [p["rmse_B"] for p in per]
     return out
 
 
-def report(names, folds, ref, seeds=None, subsets=False):
+def report(names, folds, ref, seeds=None, subsets=False, criterion="A", limit=0):
     index = load_index()
     if not names:
         names = list(dict.fromkeys(i["variant"] for i in index.values()))
     rows = {n: summary(n, index, folds, seeds) for n in names}
     base = summary(ref, index, folds, seeds)
-    print(f"{'variante':<24}{'RMSE façon test':>16}{'écart à ' + ref:>16}{'plis gagnés':>12}{'biais':>7}{'score':>9}"
-          f"{'RMSE fenêtre':>14}{'court : RMSE/biais':>20}{'long : RMSE/biais':>19}")
-    for n, r in sorted(((n, r) for n, r in rows.items() if r), key=lambda x: x[1]["rmse_moteur"]):
-        d = wins = ""
-        if base and n != ref:
-            diff = np.array(r["per_fold"]) - np.array(base["per_fold"])
-            d, wins = f"{diff.mean():+.2f} ± {diff.std():.2f}", f"{int((diff < 0).sum())}/{len(diff)}"
-        print(f"{n:<24}{r['rmse_moteur']:>16.2f}{d:>16}{wins:>12}{r['bias_moteur']:>+7.1f}{r['score_moteur']:>9.0f}{r['rmse']:>14.2f}"
+    main_key, fold_key = ("rmse_moteur", "per_fold") if criterion == "A" else ("rmse_B", "per_fold_B")
+    print(f"Classement selon le critère {criterion} (A : validation façon test, neutre ; B : plages et plafonds du test par jeu)")
+    print(f"{'variante':<24}{'A':>8}{'écart':>8}{'plis':>6}{'B':>8}{'écart':>8}{'plis':>6}{'biais A':>9}{'score A':>9}"
+          f"{'par fenêtre':>13}{'court RMSE/biais':>19}{'long RMSE/biais':>18}")
+    ordered = sorted(((n, r) for n, r in rows.items() if r), key=lambda x: x[1][main_key])
+    for n, r in ordered[:limit or None]:
+        cells = []
+        for k, f in (("rmse_moteur", "per_fold"), ("rmse_B", "per_fold_B")):
+            d = wins = ""
+            if base and n != ref:
+                diff = np.array(r[f]) - np.array(base[f])
+                d, wins = f"{diff.mean():+.2f}", f"{int((diff < 0).sum())}/{len(diff)}"
+            cells.append(f"{r[k]:>8.2f}{d:>8}{wins:>6}")
+        print(f"{n:<24}{cells[0]}{cells[1]}{r['bias_moteur']:>+9.1f}{r['score_moteur']:>9.0f}{r['rmse']:>13.2f}"
               f"{r['rmse_court']:>12.1f} /{r['bias_court']:>+5.1f}{r['rmse_long']:>11.1f} /{r['bias_long']:>+5.1f}")
         if subsets:
             print(" " * 24 + "  ".join(f"{fd} {r[fd]:.2f}" for fd in SUBSETS) + f"   ensemble des graines {r['ensemble']:.2f}")
@@ -223,14 +256,99 @@ def report(names, folds, ref, seeds=None, subsets=False):
         print(f"(incomplètes sur ces plis : {', '.join(missing)})")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Évaluation finale : entraînement sur toutes les données, test lu une seule fois, à la toute fin de la campagne
+def final_epochs(name, index):
+    """Nombre d'époques imposé au final : médiane des meilleures époques de tous les entraînements de validation."""
+    e = [i["best_epoch"] for i in index.values() if i["variant"] == name]
+    if not e:
+        sys.exit(f"{name} : aucun entraînement de validation, impossible de fixer le nombre d'époques")
+    return int(round(float(np.median(e))))
+
+
+def final(names, seeds, device, epochs, patience):
+    """Entraîne chaque variante sur tout l'entraînement et enregistre ses prédictions de test (final/<nom>__seedS.npy).
+    Une prédiction déjà enregistrée n'est jamais refaite."""
+    from cmapss.baseline import make_regressor, window_features
+    from cmapss.data import load_all
+    from cmapss.loader import DELTA_FEATURES, _prepare, load_test_data
+    from cmapss.metrics import engine_weights
+    from cmapss.normalisation import ConditionScaler
+    from cmapss.train import RunData, predict, train_config, train_run
+    from cmapss.windows import FEATURES, cap_rul, make_windows
+
+    dest = OUT / "final"
+    dest.mkdir(parents=True, exist_ok=True)
+    index, train = load_index(), load_all("train")
+    for name in names:
+        spec = VARIANTS[name] if name in VARIANTS else BASELINES[name]
+        todo = [s for s in (seeds if name in VARIANTS else [0]) if not (dest / f"{name}__seed{s}.npy").exists()]
+        if not todo:
+            print(f"{name} : déjà évalué, rien à refaire", flush=True)
+            continue
+        feats = FEATURES + DELTA_FEATURES if spec["delta"] else FEATURES
+        scaler = ConditionScaler().fit(train)
+        w = make_windows(_prepare(train, scaler, feats), "train", features=feats, context=spec["context"])
+        td = load_test_data(features=feats, train=train, context=spec["context"])
+        np.savez_compressed(dest / "test.npz", rul=td.windows.rul, sub=td.subsets.astype(str),
+                            eng=np.asarray(td.windows.engine_id).astype(str))
+        for s in todo:
+            if name in BASELINES:
+                stats = lambda X: np.concatenate([window_features(X[:, -n:]) for n in spec["spans"]], axis=1)
+                wt = engine_weights(w.engine_id, spec["alpha"]) if spec["alpha"] else None
+                reg = make_regressor(max_iter=spec["iters"], learning_rate=spec["lr"])
+                reg.fit(stats(w.X), cap_rul(w.rul, spec["cap"]), sample_weight=wt)
+                pred = reg.predict(stats(td.windows.X))
+            else:
+                n_ep = final_epochs(name, index)
+                cfg = train_config(spec["set"], preset=name, seed=s, max_epochs=epochs, patience=patience, stop_on="rmse_moteur")
+                data = RunData(X_tr=w.X, rul_tr=w.rul, reg_tr=w.regime, eng_tr=w.engine_id)
+                _, model = train_run(data, cfg, device=device, fixed_epochs=n_ep)
+                pred, _ = predict(model, td.windows.X, device, cap=cfg.cap)
+            np.save(dest / f"{name}__seed{s}.npy", np.asarray(pred, dtype=np.float32))
+            print(f"{name} graine {s} : prédictions de test enregistrées", flush=True)
+
+
+def test_predictions(name):
+    """{graine: prédictions de test} ; `a+b` : moyenne des ensembles de graines de a et de b."""
+    if "+" in name:
+        return {0: np.mean([np.mean(list(test_predictions(p).values()), axis=0) for p in name.split("+")], axis=0)}
+    found = {int(f.stem.split("seed")[1]): np.load(f) for f in sorted((OUT / "final").glob(f"{name}__seed*.npy"))}
+    if not found:
+        sys.exit(f"{name} : pas de prédictions de test (lancer d'abord `final`)")
+    return found
+
+
+def test_report(names):
+    z = np.load(OUT / "final" / "test.npz")
+    rul, sub = z["rul"], z["sub"]
+    limit = np.array([TEST_MAX[s] for s in sub], dtype=float)
+    for criterion in ("A", "B"):
+        print(f"\n=== Test, critère {criterion} " + ("(prédictions brutes)" if criterion == "A" else
+              "(prédictions plafonnées à la plus grande RUL du test de chaque jeu : information tirée du test)") + " ===")
+        print(f"{'variante':<28}{'graines':>8}" + "".join(f"{s:>9}" for s in SUBSETS) + f"{'total':>9}{'score':>9}{'biais':>8}"
+              f"{'retards':>9}{'un modèle seul':>17}")
+        for name in names:
+            preds = test_predictions(name)
+            clip = (lambda p: p) if criterion == "A" else (lambda p: np.minimum(p, limit))
+            ens = clip(np.mean(list(preds.values()), axis=0))
+            tot = evaluate(ens, rul)
+            alone = [evaluate(clip(p), rul)["rmse"] for p in preds.values()]
+            print(f"{name:<28}{len(preds):>8}" + "".join(f"{evaluate(ens[sub == s], rul[sub == s])['rmse']:>9.2f}" for s in SUBSETS)
+                  + f"{tot['rmse']:>9.2f}{tot['score']:>9.0f}{tot['bias']:>+8.2f}{tot['late_rate']:>9.0%}"
+                  + (f"{np.mean(alone):>10.2f} ± {np.std(alone):.2f}" if len(preds) > 1 else ""))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["run", "report", "list"])
+    ap.add_argument("action", choices=["run", "report", "list", "final", "test-report"])
     ap.add_argument("--variants", default="", help="noms séparés par des virgules (vide : toutes pour report)")
     ap.add_argument("--folds", default="0,1,2,3,4")
     ap.add_argument("--seeds", default=None, help="graines (run : défaut 0 ; report : toutes celles disponibles)")
     ap.add_argument("--ref", default="ref")
     ap.add_argument("--subsets", action="store_true", help="report : détail par jeu et ensemble des graines")
+    ap.add_argument("--criterion", choices=["A", "B"], default="A", help="report : critère de classement")
+    ap.add_argument("--limit", type=int, default=0, help="report : nombre de lignes (0 = toutes)")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--epochs", type=int, default=20)
     ap.add_argument("--patience", type=int, default=8)
@@ -244,8 +362,12 @@ def main():
         print("références :", ", ".join(BASELINES))
     elif a.action == "run":
         run(names or list(VARIANTS), folds, seeds or [0], a.device, a.epochs, a.patience)
+    elif a.action == "final":
+        final(names, seeds or [0, 1, 2, 3, 4], a.device, a.epochs, a.patience)
+    elif a.action == "test-report":
+        test_report(names)
     else:
-        report(names, folds, a.ref, seeds, a.subsets)
+        report(names, folds, a.ref, seeds, a.subsets, a.criterion, a.limit)
 
 
 if __name__ == "__main__":
