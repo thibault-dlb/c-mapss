@@ -19,10 +19,15 @@ SPACE = {
     "batch_size": [128, 256, 512],
     "lam": [0.0, 0.05, 0.2],                        # poids de la tête régime dans la perte
     "cap": [125, 150, 175],                         # plafond de RUL (la baseline donnait 150 et 175 indiscernables)
+    # Leviers mesurés le 2026-12-01 (docs/reseau.md) : moyenne mobile des poids et décalage par fenêtre aident, le cosinus est neutre
+    "ema": [0.0, 0.99, 0.999],                      # moyenne mobile exponentielle des poids (0 = désactivée)
+    "bias_noise": [0.0, 0.1, 0.2, 0.4],             # décalage constant par fenêtre et par canal (variation entre moteurs)
+    "sched": ["none", "cosine"],                    # taux d'apprentissage constant ou en cosinus sur max_epochs (--epochs)
 }
 # Valeurs par défaut = réseau de l'essai de 12 époques (sans régularisation)
 DEFAULT = {"dropout": 0.0, "input_noise": 0.0, "weight_decay": 0.0, "size": "moyen", "kernel": 5, "lr": 1e-3,
-           "batch_size": 256, "lam": 0.05, "cap": 150}
+           "batch_size": 256, "lam": 0.05, "cap": 150,
+           "bias_noise": 0.0, "sched": "none", "sched_epochs": 0, "ema": 0.0}
 # size -> (canaux des deux convolutions, unités du GRU)
 SIZES = {"petit": ((16, 32), 32), "moyen": ((32, 64), 64), "grand": ((64, 128), 128)}
 
@@ -34,6 +39,8 @@ NAMED = {
     "poids": {"weight_decay": 1e-2},
     "petit": {"size": "petit"},
     "combinee": {"dropout": 0.3, "input_noise": 0.1, "weight_decay": 1e-2},
+    # Meilleur réglage de la campagne du 2026-12-01 (plis 0 et 1, 2 graines ; docs/reseau.md)
+    "recette": {"size": "petit", "lr": 3e-3, "batch_size": 128, "ema": 0.99, "bias_noise": 0.2, "sched": "cosine"},
 }
 
 
@@ -57,7 +64,8 @@ def describe(overrides):
     m = minimal(overrides)
     if not m:
         return "défaut"
-    names = {"input_noise": "bruit", "weight_decay": "décroissance", "batch_size": "lot", "size": "taille", "lam": "λ"}
+    names = {"input_noise": "bruit", "weight_decay": "décroissance", "batch_size": "lot", "size": "taille", "lam": "λ",
+             "bias_noise": "décalage", "sched": "taux", "sched_epochs": "époques du taux"}
     return " · ".join(f"{names.get(k, k)} {str(v).replace('.', ',')}" for k, v in m.items())
 
 

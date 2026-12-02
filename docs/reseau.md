@@ -1,6 +1,6 @@
 # Réseau CNN 1D + GRU, perte, protocole et interface d'entraînement
 
-Étape de préparation terminée le 2026-11-10 : **tout est écrit et testé ; seuls des essais courts ont été faits, aucun entraînement complet n'a été lancé**. Code : `cmapss/model.py`, `cmapss/train.py`, `cmapss/search.py` ; script : `scripts/train.py` ; interface : `viz/entrainement/` ; tests : `tests/test_model.py`, `tests/test_train.py`, `tests/test_search.py`.
+Étape de préparation terminée le 2026-11-10. **Entraînement complet fait le 2026-12-01** : RMSE de test 19,29 contre 21,67 pour la baseline (voir « Résultats de l'entraînement complet »). Les sections sur le protocole et les essais courts décrivent la préparation d'origine. Code : `cmapss/model.py`, `cmapss/train.py`, `cmapss/search.py` ; script : `scripts/train.py` ; interface : `viz/entrainement/` ; tests : `tests/test_model.py`, `tests/test_train.py`, `tests/test_search.py`.
 
 **Règle** : aucun entraînement (même court) n'est lancé sans l'accord explicite de l'utilisateur. Le périphérique par défaut est le **CPU de ce portable** (multi-threading) ; CUDA n'est utilisé que par `--device cuda`, sur décision de l'utilisateur seul.
 
@@ -63,6 +63,35 @@ Mesures faites avec de vrais entraînements de 3 époques (pli 0, 112 708 fenêt
 
 Le parallélisme donne donc environ **2,3 fois** le débit d'un seul entraînement sur 8 threads ; 4 × 2 est retenu (presque aussi rapide que 8 × 1, moins de mémoire, machine restée utilisable).
 
+### Campagne d'amélioration du 2026-12-01 (plis 0 et 1, graines 0 et 1, 4 entraînements par variante)
+
+La première recherche (71 entraînements, arrêtée à la 3e génération, résultats dans `data/processed/train_results_recherche1_20261201.json`) plafonnait au niveau de la baseline : meilleur réglage `g01-07` (petit réseau, lr 0,003, lot 128) à 23,62 contre 23,60 pour la baseline sur les mêmes plis, meilleure époque à 2 à 5. Trois leviers ont été ajoutés à `cmapss/train.py` (désactivés par défaut) puis mesurés à partir de `g01-07` :
+
+| Variante (historique de 30 cycles) | RMSE validation | Moyenne de 2 graines |
+|---|---|---|
+| référence `g01-07` | 23,59 | 23,22 |
+| taux en cosinus (10, 20 ou 40 époques) | 23,53 à 23,62 | neutre |
+| moyenne mobile des poids (EMA 0,99 / 0,999) | 23,26 / 23,23 | 23,09 / 23,08 |
+| décalage par fenêtre et par canal 0,1 / 0,2 / 0,4 | 23,44 / 23,24 / 23,23 | 23,06 / 22,92 / 22,92 |
+| **cosinus + EMA 0,99 + décalage 0,2 (« recette »)** | **23,00** | **22,85** |
+| recette avec réseau moyen / grand | 23,28 / 23,64 | plus le réseau est grand, plus il mémorise |
+| recette + dropout 0,1 / + décroissance 0,01 | 23,74 / 23,19 | dropout nuisible, décroissance neutre |
+
+**L'erreur vient surtout du format, pas du modèle.** Par tranche de RUL réelle (baseline → recette, 30 cycles) : 6-49 : 9,8 → 8,6 ; 50-99 : 23,5 → 22,0 ; 100-149 : 19,6 → 19,9 ; 150-195 : 41,0 → 40,6. Les moteurs encore sains (RUL ≥ 150, 15 % des fenêtres) pèsent environ la moitié de l'erreur quadratique et ne sont pas prévisibles. Deux modèles très différents (Gradient Boosting et CNN + GRU) butaient au même RMSE : la limite était l'information visible. Allonger l'historique (mêmes fenêtres évaluées, historique complété en répétant le premier cycle) :
+
+| Historique visible (recette) | RMSE | Moyenne de 2 graines | Tranches 6-49 / 50-99 / 100-149 / 150-195 | s par époque |
+|---|---|---|---|---|
+| 30 cycles | 23,00 | 22,85 | 8,6 / 22,0 / 19,9 / 40,6 | 0,86 |
+| 45 cycles | 20,97 | 20,80 | 6,6 / 19,7 / 18,6 / 37,4 | |
+| 60 cycles | 20,14 | 19,95 | 6,3 / 18,6 / 18,1 / 36,0 | 1,1 |
+| 90 cycles | 20,01 | 19,81 | 6,2 / 18,5 / 18,1 / 35,8 | 1,3 |
+| **120 cycles (retenu)** | **19,82** | **19,44** | 6,7 / 18,3 / 18,2 / 35,0 | 1,55 |
+| 150 cycles | 19,82 | 19,29 | 6,6 / 17,9 / 18,3 / 35,3 | 1,8 |
+
+Un taux d'apprentissage de 0,001 est moins bon que 0,003 à 90 et 120 cycles (20,37 et 20,74) ; le réseau moyen n'apporte rien à 60 cycles (20,09). **Choix** (accord de l'utilisateur) : historique de 120 cycles (`cmapss/windows.py`, `CONTEXT`), réseau seulement ; la baseline et les vidéos gardent 30 cycles. `scripts/train.py --context N` (défaut 120) écrit ses résultats dans `train_results_h120.json` (30 : `train_results.json`), pour ne jamais mélanger deux historiques. La recette est un réglage nommé (`recette`) testé dès la génération 0, et l'EMA, le décalage et le cosinus font partie de l'espace de recherche.
+
+Réserves : 2 plis et 2 graines par variante (écarts de 0,1 à 0,2 dans le bruit) ; sélection sur la validation, à confirmer par la validation croisée et le test. Sur le test, 266 moteurs sur 707 ont moins de 120 cycles connus et sont complétés.
+
 ### Débit mesuré sur GPU (RTX 2070 SUPER, 12 cœurs logiques)
 
 Mesures du 2026-12-01 sur le pli 0 (112 708 fenêtres, lot 256, réglage par défaut, `cudnn.deterministic`), secondes par époque **d'entraînement seul**, en équivalent :
@@ -96,6 +125,49 @@ Tous sur le pli 0, λ = 0,05, graine 0 (et 1 à 3 pour le premier), 17 capteurs,
 **Constat : le réseau surapprend dès l'époque 3.** L'erreur d'entraînement continue de baisser (MSE normalisée 0,028 → 0,006) pendant que l'erreur de validation remonte (0,0191 → 0,0307). À son meilleur moment (époque 3), il **ne bat pas la baseline** (24,46 contre 23,94 sur ce pli). C'est une seule graine sur un seul pli : une indication forte, pas une preuve. Le journal complet de cet essai est `viz/entrainement/journal.jsonl` ; la vidéo d'essai `reports/videos/entrainement_essai_simple.mp4` le montre honnêtement (ses légendes sont choisies d'après les valeurs du journal : elles disent que l'erreur remonte et que le réseau ne bat pas encore la baseline).
 
 **Conséquence : la recherche d'hyperparamètres (étape R) vient avant tout le reste.** Lancer la validation croisée avec le réseau de l'essai mesurerait un réseau qui, au mieux, égale la baseline. Les régularisations (dropout, bruit sur les entrées, décroissance des poids, réseau plus petit, leur combinaison) et d'autres paramètres (taille, noyau, taux d'apprentissage, lots, λ, plafond) sont donc comparés pli par pli à « aucune ». Le réglage « aucune » est exactement le réseau de cet essai : sa courbe sert de référence.
+
+## Résultats de l'entraînement complet (2026-12-01, historique de 120 cycles)
+
+Lancé avec l'accord de l'utilisateur : `scripts/train.py --search --cv --final --live --device cuda --generations 12 --population 12 --top 6 --epochs 20 --patience 8`. La recherche est évolutive (`cmapss/evolution.py`) et remplace la recherche aléatoire décrite dans « Protocole ». Terminé sans erreur : **295 entraînements** (265 de recherche, 25 de validation croisée, 5 finaux), environ 1 h 30 de calcul sur la RTX 2070 SUPER. Résultats complets dans `data/processed/train_results_h120.json` (non versionné).
+
+### Réglage retenu (`g09-09`)
+
+Réseau **petit** (16/32 canaux, 32 unités, **10 706 paramètres**), noyau 5, taux d'apprentissage 0,003 en cosinus, lot 128, décroissance des poids 0,001, décalage par fenêtre 0,4, EMA 0,999, λ = 0,05, plafond de RUL **175**, sans dropout ni bruit gaussien.
+
+### Validation croisée (5 plis × 5 graines)
+
+| | RMSE de validation |
+|---|---|
+| Baseline Gradient Boosting (mêmes plis) | 24,10 |
+| Réseau « aucune » (recherche, 5 plis, 1 graine) | 23,00 |
+| **`g09-09`** | **20,35** (écart entre plis 1,03 ; entre graines 0,32) |
+
+Meilleure époque médiane : 3. Exactitude du régime : 71,9 %.
+
+### Test (707 moteurs, une fenêtre par moteur)
+
+Modèles finaux entraînés sur tout l'entraînement (3 époques, 5 graines).
+
+| Jeu | RMSE baseline | RMSE réseau (ensemble) | RMSE réseau (moyenne des 5 modèles) | Score PHM08 baseline | Score PHM08 réseau (ensemble) | Biais baseline | Biais réseau (ensemble) |
+|---|---|---|---|---|---|---|---|
+| FD001 | **15,91** | 17,50 | 18,11 | **590** | 894 | +5,0 | +4,4 |
+| FD002 | 23,67 | **19,86** | 20,50 | 4 307 | **3 444** | −3,3 | +1,4 |
+| FD003 | **16,61** | 18,78 | 19,28 | **610** | 1 593 | +6,7 | +7,5 |
+| FD004 | 23,23 | **19,56** | 20,10 | 3 389 | **2 886** | −2,0 | +0,7 |
+| **Total** | 21,67 | **19,29** | 19,87 (écart-type 0,40) | 8 897 | **8 816** | −0,3 | +2,5 |
+
+- **Au total, le réseau bat la baseline en RMSE** (19,29 contre 21,67, soit 11 % de moins). Chaque modèle seul la bat aussi (19,19 à 20,24 selon la graine).
+- **Il gagne sur les jeux à 6 conditions (FD002, FD004) et perd sur les jeux à une condition (FD001, FD003).**
+- **Score PHM08 : pas de gain net** (8 816 contre 8 897 au total). Sur FD001 et FD003, il est nettement moins bon que celui de la baseline.
+- Prédictions tardives : 57 % contre 54 % pour la baseline ; biais le plus fort sur FD003 (+7,5 cycles).
+- **Régime de panne (test, ensemble)** : FD001 100 %, FD002 99,6 %, FD003 46 %, FD004 48 %, total 74 % (baseline sur FD003 et FD004 : 49 % et 54 %). Sur les jeux à deux modes, moins d'un moteur sur deux est classé « deux modes ». L'étiquette proxy, donnée par jeu et non par moteur, reste le point faible.
+
+### Réserves et pistes (non vérifiées)
+
+- La validation croisée est légèrement optimiste (arrêt précoce et choix du réglage sur la validation). Le test n'a servi qu'à l'évaluation finale.
+- Le RMSE de validation et celui du test ne se comparent pas directement (ensembles de fenêtres différents).
+- Le plafond de 175, choisi par la recherche sur le RMSE de validation, est **peut-être** une cause de l'optimisme sur le test : à mesurer avant de conclure. Autres pistes : choisir le réglage sur un critère qui pénalise les retards, ou combiner réseau et baseline.
+- La campagne mesurait 19,82 pour la recette à 120 cycles sur les plis 0 et 1 ; la validation croisée du meilleur réglage donne 20,35 sur les 5 plis : les deux chiffres ne portent pas sur les mêmes plis.
 
 ## Journal d'entraînement (`viz/entrainement/journal.jsonl`)
 

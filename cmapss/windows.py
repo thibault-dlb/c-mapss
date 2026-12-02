@@ -9,6 +9,12 @@ l'entraînement avec `cap_rul`, pour pouvoir tester 100, 125 ou 150).
   au début en répétant le premier cycle.
 
 Les fenêtres sont fabriquées moteur par moteur : aucune ne chevauche deux moteurs.
+
+**Historique visible (`context`)** : le réseau voit CONTEXT cycles au lieu de WINDOW (mesuré : RMSE de validation 23,0 avec
+30 cycles, 20,1 avec 60, 20,0 avec 90, 19,8 avec 120 et 150 cycles ; voir docs/reseau.md). Les fenêtres fabriquées restent **les mêmes** (mêmes cycles
+de fin, même ordre, même RUL) : seule la longueur d'historique change, complétée au début en répétant le premier cycle quand
+le moteur est plus jeune que CONTEXT cycles (comme au test). Les 30 derniers cycles de chaque fenêtre sont inchangés.
+La baseline et les vidéos gardent WINDOW (context=None).
 """
 from dataclasses import dataclass
 
@@ -16,7 +22,8 @@ import numpy as np
 
 from .data import SENSORS_KEPT, SETTINGS
 
-WINDOW = 30
+WINDOW = 30           # cycles minimum d'une fenêtre d'entraînement (la première se termine au 30e cycle)
+CONTEXT = 120         # historique visible par le réseau (voir plus haut ; 120 et 150 cycles donnent le même RMSE, 120 est plus rapide)
 FEATURES = SENSORS_KEPT + SETTINGS  # 17 capteurs + 3 réglages = 20 valeurs par cycle
 
 # Étiquette proxy du régime de panne, donnée seulement par jeu (voir docs/plan.md) :
@@ -55,15 +62,19 @@ def cap_rul(rul, cap):
     return np.minimum(rul, cap)
 
 
-def make_windows(df, kind, window=WINDOW, features=FEATURES, on_window=None):
+def make_windows(df, kind, window=WINDOW, features=FEATURES, on_window=None, context=None):
     """Fabrique les fenêtres de df (déjà normalisé, colonnes engine_id, subset, cycle, rul + features).
 
     kind = "train" : toutes les fenêtres complètes ; kind = "test" : une fenêtre par moteur (remplissage si trop court).
+    `context` (≥ window) : mêmes fenêtres, mais avec `context` cycles d'historique (remplissage au début si besoin).
     on_window(engine_id, start_cycle, end_cycle, rul, n_padded, fenêtre) est appelé pour chaque fenêtre créée :
     c'est ce qui permet de journaliser le vrai déroulement (très lent si appelé sur 140 000 fenêtres : à réserver à un moteur).
     """
     if kind not in ("train", "test"):
         raise ValueError("kind doit valoir 'train' ou 'test'")
+    length = window if context is None else int(context)
+    if length < window:
+        raise ValueError(f"context ({context}) doit être au moins égal à window ({window})")
     X, rul, regime, eng, end, npad = [], [], [], [], [], []
     for engine_id, g in df.groupby("engine_id", sort=False):
         g = g.sort_values("cycle")
@@ -74,18 +85,21 @@ def make_windows(df, kind, window=WINDOW, features=FEATURES, on_window=None):
             if len(rows) < window:
                 continue  # trop court pour une fenêtre complète
             ends = range(window - 1, len(rows))
-            wins = [(rows[e - window + 1:e + 1], 0, e) for e in ends]
+            if length == window:
+                wins = [(rows[e - window + 1:e + 1], 0, e) for e in ends]
+            else:
+                wins = [pad_first(rows[max(0, e - length + 1):e + 1], length) + (e,) for e in ends]
         else:
-            w, missing = pad_first(rows, window)
+            w, missing = pad_first(rows, length)
             wins = [(w, missing, len(rows) - 1)]
         for w, missing, e in wins:
             X.append(w); rul.append(ruls[e]); regime.append(reg); eng.append(engine_id)
             end.append(cycles[e]); npad.append(missing)
             if on_window is not None:
-                on_window(engine_id, int(cycles[max(e - (window - missing) + 1, 0)]), int(cycles[e]),
+                on_window(engine_id, int(cycles[max(e - (length - missing) + 1, 0)]), int(cycles[e]),
                           float(ruls[e]), missing, w)
     if not X:
-        return Windows(np.empty((0, window, len(features)), np.float32), np.empty(0, np.float32),
+        return Windows(np.empty((0, length, len(features)), np.float32), np.empty(0, np.float32),
                        np.empty(0, np.int8), np.empty(0, object), np.empty(0, int), np.empty(0, int))
     return Windows(np.stack(X).astype(np.float32), np.array(rul, dtype=np.float32), np.array(regime, dtype=np.int8),
                    np.array(eng, dtype=object), np.array(end), np.array(npad))

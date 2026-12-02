@@ -125,3 +125,29 @@ def test_journal_des_fenetres_coherent():
     split = by("split")[0]
     assert split["train_engines"] + split["val_engines"] == 709
     assert all(c["ok"] for c in by("check"))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Historique visible plus long (`context`) : mêmes fenêtres, plus d'historique
+def test_context_memes_fenetres_et_30_derniers_cycles_inchanges():
+    df = synthetic({"A": ("FD001", 120, 0), "B": ("FD003", 45, 1000)})
+    w30, w90 = make_windows(df, "train"), make_windows(df, "train", context=90)
+    assert len(w90) == len(w30) and w90.X.shape == (len(w30), 90, 20)
+    assert np.array_equal(w90.rul, w30.rul) and np.array_equal(w90.end_cycle, w30.end_cycle)
+    assert np.array_equal(w90.engine_id, w30.engine_id) and np.array_equal(w90.regime, w30.regime)
+    assert np.array_equal(w90.X[:, -30:, :], w30.X)                     # les 30 derniers cycles sont identiques
+
+
+def test_context_remplit_en_repetant_le_premier_cycle():
+    w = make_windows(synthetic({"A": ("FD001", 120, 0)}), "train", context=90)
+    first = w.X[0][:, 0]                                                  # fenêtre qui se termine au cycle 30
+    assert np.all(first[:60] == 1) and np.all(first[60:] == np.arange(1, 31)) and w.n_padded[0] == 60
+    last = w.X[-1][:, 0]                                                  # fenêtre complète : cycles 31 à 120
+    assert np.all(last == np.arange(31, 121)) and w.n_padded[-1] == 0
+    t = make_windows(synthetic({"A": ("FD001", 50, 0)}), "test", context=90)
+    assert t.X.shape == (1, 90, 20) and t.n_padded[0] == 40 and np.all(t.X[0][40:, 0] == np.arange(1, 51))
+
+
+def test_context_plus_court_que_la_fenetre_refuse():
+    with pytest.raises(ValueError, match="context"):
+        make_windows(synthetic({"A": ("FD001", 40, 0)}), "train", context=20)

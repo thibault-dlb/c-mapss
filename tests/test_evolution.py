@@ -71,13 +71,13 @@ def test_l_evolution_ameliore_le_meilleur_et_ne_le_degrade_jamais():
     improved = 0
     for seed in range(8):
         events = []
-        hist = run_evolution(_jouet, generations=8, population=10, elite=2, mutation=0.15, seed=seed,
+        hist = run_evolution(_jouet, generations=12, population=10, elite=2, mutation=0.15, seed=seed,   # 12 comme la recherche réelle
                              on_event=lambda t, **k: events.append((t, k)))
         best = [h["best_so_far"] for h in hist]
         assert all(b2 <= b1 for b1, b2 in zip(best, best[1:]))              # élitisme : jamais pire
         improved += best[-1] < best[0]
         assert hist[0]["delta"] is None and all(h["delta"] is not None for h in hist[1:])
-        assert [t for t, _ in events].count("generation_start") == 8 == [t for t, _ in events].count("generation_end")
+        assert [t for t, _ in events].count("generation_start") == 12 == [t for t, _ in events].count("generation_end")
         keys = [config_key(m["overrides"]) for h in hist for m in h["ranking"] if not m["elite"]]
         assert len(keys) == len(set(keys))                                  # aucun réglage essayé deux fois
     assert improved >= 6                                                     # sur le problème jouet, l'évolution trouve mieux que la génération 0

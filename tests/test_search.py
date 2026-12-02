@@ -76,3 +76,10 @@ def test_by_fold_filtre_etape_capteurs_et_graine():
     runs[run_key("cv", "17", "a", 0, 0)] = {"x": 2}
     assert sorted(by_fold(runs, "search", "17", "a")) == [0, 1]
     assert by_fold(runs, "search", "17", "a", seeds=[3]) == {}
+
+
+def test_nouveaux_parametres_acceptes_et_decrits():
+    assert minimal({"sched": "cosine", "sched_epochs": 20, "ema": 0.99, "bias_noise": 0.2}) == \
+        {"sched": "cosine", "sched_epochs": 20, "ema": 0.99, "bias_noise": 0.2}
+    assert "décalage 0,2" in describe({"bias_noise": 0.2})
+    assert minimal({"ema": 0.0, "sched": "none"}) == {}                  # valeurs par défaut : rien

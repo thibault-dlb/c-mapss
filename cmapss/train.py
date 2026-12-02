@@ -8,6 +8,8 @@ Validation : fenêtres des moteurs de validation dont la vraie RUL est dans la p
 
 Journal (voir docs/reseau.md) : meta, probe, layers, prediction, batch, epoch, best, early_stop, final, check.
 """
+import copy
+import math
 import time
 from dataclasses import dataclass, asdict, field
 
@@ -40,6 +42,11 @@ class TrainConfig:
     channels: tuple = (32, 64)
     hidden: int = 64
     kernel: int = 5
+    # Leviers contre le surapprentissage (voir cmapss/search.py) ; tous désactivés par défaut
+    bias_noise: float = 0.0      # écart-type d'un décalage constant par fenêtre et par canal (variation d'un moteur à l'autre), entraînement seulement
+    sched: str = "none"          # "cosine" : le taux d'apprentissage descend de lr à 1 % de lr sur `sched_epochs` époques, puis reste bas
+    sched_epochs: int = 0        # 0 = max_epochs
+    ema: float = 0.0             # 0 = désactivé ; sinon décroissance de la moyenne mobile exponentielle des poids (0,99 ; 0,999), utilisée pour valider
     log_kernels: bool = True     # écrire les noyaux de la convolution 1 à chaque époque (lourd : désactivé pour les journaux en direct)
 
     def to_dict(self):
@@ -54,7 +61,7 @@ def train_config(overrides=None, preset="", **kw):
     channels, hidden = search.SIZES[f["size"]]
     fields = dict(preset=preset, cap=f["cap"], lam=f["lam"], lr=f["lr"], batch_size=f["batch_size"], dropout=f["dropout"],
                   input_noise=f["input_noise"], weight_decay=f["weight_decay"], channels=channels, hidden=hidden,
-                  kernel=f["kernel"])
+                  kernel=f["kernel"], bias_noise=f["bias_noise"], sched=f["sched"], sched_epochs=f["sched_epochs"], ema=f["ema"])
     fields.update(kw)                                        # les arguments explicites l'emportent sur le réglage
     return TrainConfig(**fields)
 
@@ -159,6 +166,45 @@ def val_metrics(model, data, cfg, device):
     return m, pred
 
 
+def _perturb(xb, cfg):
+    """Perturbations des entrées, à l'entraînement seulement : bruit indépendant par valeur (`input_noise`), puis décalage
+    constant par fenêtre et par canal (`bias_noise`), qui imite la variation d'un moteur à l'autre."""
+    if cfg.input_noise > 0:
+        xb = xb + cfg.input_noise * torch.randn_like(xb)
+    if cfg.bias_noise > 0:
+        xb = xb + cfg.bias_noise * torch.randn(xb.shape[0], 1, xb.shape[2], device=xb.device, dtype=xb.dtype)
+    return xb
+
+
+def _lr_at(cfg, t, horizon):
+    """Taux d'apprentissage au pas `t` ; `horizon` = nombre de pas de la décroissance cosinus (jusqu'à 1 % de lr)."""
+    if cfg.sched != "cosine":
+        return cfg.lr
+    f = min(1.0, t / max(horizon, 1))
+    return cfg.lr * (0.01 + 0.99 * 0.5 * (1.0 + math.cos(math.pi * f)))
+
+
+class _Ema:
+    """Moyenne mobile exponentielle des poids et des statistiques BatchNorm (un seul `_foreach_lerp_` par pas). Le modèle
+    moyenné sert à valider et à prédire : il lisse le bruit de l'optimisation. Le début de la moyenne est accéléré
+    (décroissance min(decay, (1+t)/(10+t)))."""
+
+    def __init__(self, model, decay):
+        self.decay, self.steps = decay, 0
+        self.model = copy.deepcopy(model)
+        if hasattr(self.model, "gru"):
+            self.model.gru.flatten_parameters()                  # la copie sépare les poids du GRU : les rassembler de nouveau
+        fl = lambda t: t.dtype.is_floating_point
+        self.dst = [t for t in list(self.model.parameters()) + list(self.model.buffers()) if fl(t)]
+        self.src = [t for t in list(model.parameters()) + list(model.buffers()) if fl(t)]
+
+    @torch.no_grad()
+    def update(self):
+        self.steps += 1
+        d = min(self.decay, (1 + self.steps) / (10 + self.steps))
+        torch._foreach_lerp_(self.dst, self.src, 1.0 - d)
+
+
 class _GraphStep:
     """Avant + arrière + écrêtage d'un lot, capturés une fois dans un CUDA Graph (un seul lancement par lot au lieu de
     dizaines de petits noyaux). Mesuré : environ 3 fois plus vite qu'une boucle ordinaire sur ce réseau minuscule.
@@ -179,9 +225,7 @@ class _GraphStep:
         self.run = torch.zeros(2, device=dev)     # MSE, BCE cumulés depuis le dernier événement `batch`
 
         def step():
-            xb = X[self.idx]
-            if cfg.input_noise > 0:                              # bruit sur les entrées : à l'entraînement seulement
-                xb = xb + cfg.input_noise * torch.randn_like(xb)
+            xb = _perturb(X[self.idx], cfg)
             r, l = model(xb)
             loss, mse, bce = multitask_loss(r, y[self.idx], l, reg[self.idx], cfg.lam)
             loss.backward()
@@ -231,7 +275,8 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
         use_graph = False
     n_feat = data.X_tr.shape[2]
     model = CnnGru(model_cfg or ModelConfig(n_features=n_feat, channels=tuple(cfg.channels), hidden=cfg.hidden,
-                                            kernel=cfg.kernel, dropout=cfg.dropout)).to(device)
+                                            kernel=cfg.kernel, dropout=cfg.dropout,
+                                            window=int(data.X_tr.shape[1]))).to(device)   # longueur réelle de l'historique
     if cfg.weight_decay > 0:
         opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay, fused=use_graph)
     else:
@@ -245,6 +290,8 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     stopper = EarlyStopping(cfg.patience)
     log = journal.log if journal is not None else (lambda *a, **k: None)
     probe = data.probe
+    ema = _Ema(model, cfg.ema) if cfg.ema > 0 else None        # moyenne mobile des poids : c'est elle qui est validée et renvoyée
+    ev = ema.model if ema is not None else model
 
     log("meta", model=model.cfg.to_dict(), layers=describe(model), n_params=n_params(model), config=cfg.to_dict(),
         device=str(device), graph=use_graph, threads=torch.get_num_threads(), n_train=int(n),
@@ -258,9 +305,9 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     def snapshot(epoch):
         if probe is None:
             return
-        layers, kernels = layer_stats(model, probe["X_act"], device)
+        layers, kernels = layer_stats(ev, probe["X_act"], device)
         log("layers", epoch=epoch, layers=layers, **({"kernels": kernels} if cfg.log_kernels else {}))
-        p, _ = predict(model, probe["X"], device, cap=cfg.cap)
+        p, _ = predict(ev, probe["X"], device, cap=cfg.cap)
         log("prediction", epoch=epoch, pred=np.round(p, 1).tolist())
 
     snapshot(0)                                              # état initial, avant tout apprentissage
@@ -268,6 +315,23 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     total_epochs = fixed_epochs or cfg.max_epochs
     stopped_early = False
     gs = _GraphStep(model, X, y, reg, cfg) if use_graph else None
+    horizon = (cfg.sched_epochs or total_epochs) * (n // cfg.batch_size if use_graph else -(-n // cfg.batch_size))
+    t_step = 0
+
+    def after_step():
+        """Après chaque pas d'optimisation : moyenne mobile des poids, puis taux d'apprentissage du pas suivant."""
+        nonlocal t_step
+        t_step += 1
+        if ema is not None:
+            ema.update()
+        if cfg.sched == "cosine":
+            lr = _lr_at(cfg, t_step, horizon)
+            for g_ in opt.param_groups:
+                g_["lr"] = lr
+
+    if cfg.sched == "cosine":
+        for g_ in opt.param_groups:
+            g_["lr"] = _lr_at(cfg, 0, horizon)
     for epoch in range(1, total_epochs + 1):
         t0 = time.perf_counter()
         model.train()
@@ -279,6 +343,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
             for b in range(n_batches):
                 gs.batch(perm[b * cfg.batch_size:(b + 1) * cfg.batch_size])
                 opt.step()
+                after_step()
                 if journal is not None and (b + 1) % cfg.log_every == 0:
                     mv, bv = (gs.run / cfg.log_every).tolist()
                     log("batch", epoch=epoch, batch=b + 1, n_batches=n_batches, mse=round(mv, 6), bce=round(bv, 5))
@@ -289,15 +354,14 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
             run_s = np.zeros(2); run_n = 0
             for b, i in enumerate(range(0, n, cfg.batch_size)):
                 idx = perm[i:i + cfg.batch_size].to(device)
-                xb = X[idx]
-                if cfg.input_noise > 0:                          # bruit sur les entrées : à l'entraînement seulement
-                    xb = xb + cfg.input_noise * torch.randn_like(xb)
+                xb = _perturb(X[idx], cfg)
                 r, l = model(xb)
                 loss, mse, bce = multitask_loss(r, y[idx], l, reg[idx], cfg.lam)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
                 opt.step()
+                after_step()
                 k = len(idx)
                 lv, mv, bv = loss.item(), mse.item(), bce.item()
                 sums += np.array([lv, mv, bv]) * k; count += k
@@ -309,7 +373,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
             tr_loss, tr_mse, tr_bce = (sums / count).tolist()
         row = {"epoch": epoch, "train_loss": tr_loss, "train_mse": tr_mse, "train_bce": tr_bce}
         if has_val:
-            m, _ = val_metrics(model, data, cfg, device)
+            m, _ = val_metrics(ev, data, cfg, device)
             row.update({k: m[k] for k in ("val_loss", "val_mse", "val_bce", "rmse", "score", "bias", "late_rate", "regime_acc")})
         row["seconds"] = round(time.perf_counter() - t0, 2)
         history.append(row)
@@ -317,7 +381,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
         snapshot(epoch)
         if has_val:
             was_best = row["rmse"] < stopper.best
-            stop = stopper.step(row["rmse"], epoch, model)
+            stop = stopper.step(row["rmse"], epoch, ev)
             if was_best:
                 log("best", epoch=epoch, rmse=round(row["rmse"], 4), score=round(row["score"], 2))
             if stop:
@@ -325,13 +389,13 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
                 log("early_stop", epoch=epoch, best_epoch=stopper.best_epoch, patience=cfg.patience)
                 break
     if has_val:
-        stopper.restore(model)
+        stopper.restore(ev)
     result = {"config": cfg.to_dict(), "n_params": n_params(model), "epochs_run": epoch,
               "best_epoch": stopper.best_epoch if has_val else epoch, "stopped_early": stopped_early,
               "seconds": round(time.perf_counter() - t_start, 1), "device": str(device), "graph": use_graph,
               "threads": torch.get_num_threads(), "history": history}
     if has_val:
-        m, pred = val_metrics(model, data, cfg, device)
+        m, pred = val_metrics(ev, data, cfg, device)
         result["val"] = {k: float(m[k]) for k in ("rmse", "score", "bias", "late_rate", "regime_acc", "val_loss")}
         result["val_by_subset"] = evaluate_by_subset(pred, data.rul_va, data.sub_va)
         diff = abs(m["rmse"] - stopper.best)
@@ -341,7 +405,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
         log("final", epochs_run=epoch, seconds=result["seconds"])
     if journal is not None:
         journal.close()
-    return result, model
+    return result, ev
 
 
 # ---------------------------------------------------------------------------------------------------------------------

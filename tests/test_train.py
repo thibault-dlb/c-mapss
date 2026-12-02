@@ -214,3 +214,57 @@ def test_le_graphe_ecrit_les_memes_evenements_de_journal(tmp_path):
     batches = [e for e in ev if e["type"] == "batch"]
     assert batches and all(np.isfinite(e["mse"]) and np.isfinite(e["bce"]) for e in batches)
     assert all(np.isfinite(h["train_loss"]) for h in res["history"])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Leviers contre le surapprentissage : décroissance du taux, moyenne mobile des poids, décalage par fenêtre
+def test_taux_cosinus_et_constant():
+    from cmapss.train import _lr_at
+    c = TrainConfig(lr=0.01, sched="cosine")
+    assert _lr_at(c, 0, 100) == pytest.approx(0.01)
+    assert _lr_at(c, 50, 100) == pytest.approx(0.01 * (0.01 + 0.99 * 0.5))
+    assert _lr_at(c, 100, 100) == pytest.approx(0.01 * 0.01)                 # descend jusqu'à 1 % du taux
+    assert _lr_at(c, 500, 100) == pytest.approx(0.01 * 0.01)                 # puis reste bas
+    assert _lr_at(TrainConfig(lr=0.01), 77, 100) == 0.01                     # sans planning : constant
+
+
+def test_ema_suit_les_poids_avec_la_decroissance_attendue():
+    from cmapss.train import _Ema
+    model = CnnGru(ModelConfig(n_features=4))
+    ema = _Ema(model, 0.99)
+    init = [p.detach().clone() for p in ema.model.parameters()]
+    with torch.no_grad():
+        for p in model.parameters():
+            p.add_(1.0)
+    assert all(torch.equal(a, b) for a, b in zip(ema.model.parameters(), init))   # indépendante tant qu'on ne la met pas à jour
+    ema.update()
+    d = min(0.99, 2 / 11)                                                    # début accéléré : (1+t)/(10+t) avec t = 1
+    for a, b in zip(ema.model.parameters(), init):
+        assert torch.allclose(a, b + (1 - d), atol=1e-6)
+
+
+def test_decalage_constant_sur_toute_la_fenetre():
+    from cmapss.train import _perturb
+    x = torch.zeros(8, 30, 4)
+    out = _perturb(x, TrainConfig(bias_noise=0.5))
+    assert torch.allclose(out.std(dim=1), torch.zeros(8, 4), atol=1e-6)       # constant dans le temps
+    assert out[:, 0, :].std() > 0.1                                           # mais différent d'une fenêtre et d'un canal à l'autre
+    assert torch.equal(_perturb(x, TrainConfig()), x)                         # rien si désactivé
+
+
+def test_entrainement_avec_cosinus_ema_et_decalage_cpu():
+    cfg = TrainConfig(max_epochs=6, patience=99, batch_size=64, seed=2, sched="cosine", sched_epochs=6, ema=0.99, bias_noise=0.2)
+    res, model = train_run(_run_data(False), cfg)
+    lg = [h["train_loss"] for h in res["history"]]
+    assert all(np.isfinite(lg)) and lg[-1] < lg[0]
+    assert np.isfinite(res["val"]["rmse"])
+    assert res["val"]["rmse"] == pytest.approx(res["history"][res["best_epoch"] - 1]["rmse"], abs=1e-3)   # le modèle renvoyé est bien le meilleur modèle moyenné
+
+
+@gpu
+def test_graphe_avec_cosinus_ema_et_decalage():
+    cfg = TrainConfig(max_epochs=6, patience=99, batch_size=64, seed=2, sched="cosine", sched_epochs=6, ema=0.99, bias_noise=0.2,
+                      input_noise=0.05, dropout=0.1, weight_decay=0.01)
+    res, _ = train_run(_run_data(False), cfg, device="cuda", graph=True)
+    lg = [h["train_loss"] for h in res["history"]]
+    assert all(np.isfinite(lg)) and lg[-1] < lg[0] and np.isfinite(res["val"]["rmse"])

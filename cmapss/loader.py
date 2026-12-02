@@ -48,8 +48,9 @@ def subset_of(engine_ids):
     return np.array([str(e).split("_")[0] for e in engine_ids])
 
 
-def fold_data(fold, features=FEATURES, train=None, folds=None):
-    """Fenêtres du pli `fold` (0 à 4). `train` et `folds` peuvent être passés pour éviter de les recharger."""
+def fold_data(fold, features=FEATURES, train=None, folds=None, context=None):
+    """Fenêtres du pli `fold` (0 à 4). `train` et `folds` peuvent être passés pour éviter de les recharger.
+    `context` : historique visible (voir `cmapss.windows`) ; None = 30 cycles."""
     train = load_all("train") if train is None else train
     folds = make_folds(train, n_splits=N_FOLDS) if folds is None else folds
     val_ids = set(folds.loc[folds["fold"] == fold, "engine_id"])
@@ -57,17 +58,17 @@ def fold_data(fold, features=FEATURES, train=None, folds=None):
         raise ValueError(f"pli inconnu : {fold}")
     is_val = train["engine_id"].isin(val_ids)
     scaler = ConditionScaler().fit(train[~is_val])
-    w_tr = make_windows(scaler.transform(train[~is_val]), "train", features=features)
-    w_va = make_windows(scaler.transform(train[is_val]), "train", features=features)
+    w_tr = make_windows(scaler.transform(train[~is_val]), "train", features=features, context=context)
+    w_va = make_windows(scaler.transform(train[is_val]), "train", features=features, context=context)
     in_range = (w_va.rul >= RUL_TEST_MIN) & (w_va.rul <= RUL_TEST_MAX)
     return FoldData(fold, scaler, w_tr, w_va, in_range, list(features))
 
 
-def load_test_data(features=FEATURES, train=None):
-    """Fenêtres de test (scaler « full »). À n'utiliser qu'une fois, pour l'évaluation finale."""
+def load_test_data(features=FEATURES, train=None, context=None):
+    """Fenêtres de test (scaler « full »). À n'utiliser qu'une fois, pour l'évaluation finale. `context` : comme fold_data."""
     train = load_all("train") if train is None else train
     scaler = ConditionScaler().fit(train)
-    w = make_windows(scaler.transform(load_all("test")), "test", features=features)
+    w = make_windows(scaler.transform(load_all("test")), "test", features=features, context=context)
     return TestSet(scaler, w, subset_of(w.engine_id), list(features))
 
 

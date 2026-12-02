@@ -61,6 +61,12 @@ Les valeurs « usuelles » (plafond de RUL, taille de fenêtre, nombre de capteu
 - Prochaines étapes, chacune **sur accord explicite de l'utilisateur** : R (`--search`, d'abord `--dry-run`), B (`--cv`), C (`--final`) ; vidéo finale ; rapport.
 - Point d'attention : le classifieur de régime de la baseline reconnaît mal les jeux à deux modes (FD003 49 %, FD004 54 %) ; l'étiquette proxy est faible, voir `baseline.md`.
 
+## Avancement (2026-12-01)
+
+- Terminé : **entraînement complet** sur GPU (recherche évolutive, validation croisée, final). RMSE de test **19,29 contre 21,67** pour la baseline ; meilleur sur FD002 et FD004, moins bon sur FD001 et FD003 (voir `reseau.md`).
+- Décidé depuis le 2026-11-10 : historique de **120 cycles** pour le réseau ; plafond de RUL choisi par la recherche (175 pour le meilleur réglage).
+- Reste : comprendre l'écart sur FD001 et FD003, vidéo finale, rapport.
+
 ## Exigence : tout doit être visuel et filmable (2026-11-10)
 
 Demande de l'utilisateur : pouvoir **enregistrer en vidéo** ce qui se passe, surtout pendant la **normalisation des données** et pendant **l'entraînement**, y compris **l'évolution de l'architecture du réseau de neurones**.

@@ -10,7 +10,7 @@ Pour un moteur d'avion (turbofan) en service, on dispose de mesures de capteurs 
 
 ### Ce que le modèle doit faire
 
-- **Entrées :** l'historique récent d'un moteur (une fenêtre d'environ 30 cycles), avec pour chaque cycle les **capteurs utiles** et les **3 réglages opérationnels (conditions de vol)**.
+- **Entrées :** l'historique récent d'un moteur (**120 cycles** visibles par le réseau depuis le 2026-12-01, au lieu de 30 : voir plus bas), avec pour chaque cycle les **capteurs utiles** et les **3 réglages opérationnels (conditions de vol)**.
 - **Sortie principale :** la RUL du moteur au dernier cycle observé.
 - **Sortie secondaire :** le régime de panne probable, pour que le modèle **devine lui-même le mode de panne** au moment du test, sans qu'on le lui indique.
 
@@ -32,17 +32,18 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | Sujet | Choix |
 |---|---|
 | Normalisation des capteurs | Par condition de vol |
-| Plafond de RUL à l'entraînement | À tester (par exemple 100, 125, 150), garder la meilleure valeur sur la validation |
+| Plafond de RUL à l'entraînement | Choisi sur la validation : 150 pour la baseline, 175 pour le meilleur réseau |
 | Fenêtres plus courtes que 30 cycles | Complétées en répétant le premier cycle |
+| Historique visible par le réseau | **120 cycles** (décidé le 2026-12-01 après mesure : RMSE de validation 23,0 avec 30 cycles, 19,8 avec 120). Les fenêtres évaluées restent les mêmes (elles se terminent à partir du 30e cycle) ; l'historique manquant est complété en répétant le premier cycle. La baseline garde 30 cycles. |
 | Mode de panne | Apprentissage multitâche : une tête RUL et une tête de classification avec étiquette proxy |
 | Validation | Validation croisée à 5 plis, découpage par moteur (jamais par ligne) |
 | Code | Scripts Python, pas de notebook |
-| Matériel | Mise au point sur CPU, entraînement probablement sur un PC avec GPU CUDA |
+| Matériel | Mise au point sur CPU, entraînement sur un PC avec GPU CUDA (RTX 2070 SUPER) |
 
-### Architecture envisagée (recommandation, pas encore validée)
+### Architecture
 
 1. **Baseline (faite) :** Gradient Boosting sur des statistiques calculées sur la fenêtre, plus les conditions de vol. Elle sert de point de comparaison.
-2. **Modèle principal (écrit, pas encore entraîné) :** un petit réseau CNN 1D suivi d'un GRU (ou LSTM), avec une tête RUL et une tête de classification du régime de panne.
+2. **Modèle principal (entraîné le 2026-12-01) :** un petit réseau CNN 1D suivi d'un GRU (ou LSTM), avec une tête RUL et une tête de classification du régime de panne.
 
 ### Évaluation
 
@@ -89,7 +90,7 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `viz/entrainement/`, `viz/lib/record.js` | Tableau de bord d'entraînement en direct (`live.html`) et vidéo grand public (`index.html`) |
 | `viz/evolution/` | Vidéo simple « ce qui évolue pendant l'entraînement » (forme fixe, filtres, prédictions, erreur), rejouée depuis une copie du journal réel de l'essai |
 | `cmapss/search.py` | Espace de recherche d'hyperparamètres, tirage reproductible, classement pli par pli |
-| `tests/` | Tests `pytest` (95 ; ceux du GPU sont ignorés sans CUDA) |
+| `tests/` | Tests `pytest` (104 ; ceux du GPU sont ignorés sans CUDA) |
 | `docs/plan.md` | Plan du projet et décisions en suspens |
 | `docs/journal.md` | Journal chronologique des actions réalisées |
 
@@ -101,8 +102,15 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 - Normalisation par condition de vol faite et testée, avec sa visualisation filmable (`docs/normalisation.md`).
 - Fenêtres glissantes faites et testées, avec leur vidéo (`docs/fenetres.md`).
 - Chargeur par pli, métriques et baseline faits, avec leurs deux vidéos (`docs/baseline.md`) : score à battre RMSE 21,67 sur le test, plafond de RUL 150.
-- Réseau, perte, protocole et interface d'entraînement écrits et testés (`docs/reseau.md`). **Pas encore entraîné** : l'entraînement ne se lance qu'avec l'accord de l'utilisateur.
-- Exigence : normalisation et entraînement doivent être visuels et filmables (voir `docs/plan.md`). Fait pour la normalisation, les fenêtres, les métriques, la baseline et l'entraînement (interface prête, à vérifier sur un journal complet).
+- **Réseau entraîné le 2026-12-01** (recherche évolutive, validation croisée, 5 modèles finaux ; détail dans `docs/reseau.md`). Tout nouvel entraînement ne se lance qu'avec l'accord de l'utilisateur.
+
+  | RMSE sur le test (cycles) | FD001 | FD002 | FD003 | FD004 | Total |
+  |---|---|---|---|---|---|
+  | Baseline | **15,9** | 23,7 | **16,6** | 23,2 | 21,7 |
+  | Réseau (ensemble de 5) | 17,5 | **19,9** | 18,8 | **19,6** | **19,3** |
+
+  Le réseau est meilleur au total et sur les jeux à 6 conditions, moins bon sur les jeux à une condition. Score PHM08 à égalité (8 816 contre 8 897). Il reconnaît mal le mode de panne sur FD003 et FD004.
+- Exigence : normalisation et entraînement doivent être visuels et filmables (voir `docs/plan.md`). Fait pour la normalisation, les fenêtres, les métriques, la baseline et l'entraînement (tableau de bord en direct utilisé pendant l'entraînement complet ; vidéo finale à faire).
 - Environnement Python configuré (`.venv`, voir `requirements.txt` et `docs/plan.md`).
 
 ## Commandes utiles

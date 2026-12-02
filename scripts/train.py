@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 
 from cmapss import evolution, search
+from cmapss.windows import CONTEXT, WINDOW
 from cmapss.data import PROCESSED
 
 RESULTS = PROCESSED / "train_results.json"
@@ -49,7 +50,8 @@ SEEDS = [0, 1, 2, 3, 4]
 N_FOLDS = 5
 SENSOR_SETS = ("17", "14")
 SEC_PER_EPOCH_4X2 = 6.9      # débit mesuré sur CPU avec 4 entraînements × 2 threads (docs/reseau.md) : secondes par époque, en équivalent
-SEC_PER_EPOCH_CUDA = 0.72    # débit mesuré sur GPU (RTX 2070 SUPER), un seul entraînement à la fois, pas capturé dans un CUDA Graph (docs/reseau.md)
+SEC_PER_EPOCH_CUDA = {30: 0.86, 60: 1.1, 90: 1.3, 120: 1.55, 150: 1.8}   # s par époque, validation comprise, mesuré sur GPU
+                                                                       # (RTX 2070 SUPER, 1 entraînement, CUDA Graph) selon l'historique
 SEC_PER_EPOCH = SEC_PER_EPOCH_4X2   # remplacé par SEC_PER_EPOCH_CUDA dans main() avec --device cuda
 DEBIT = "4 × 2 threads sur CPU"
 _CACHE = {}
@@ -129,7 +131,7 @@ def run_one(spec):
     where = f"pli {spec['fold']}" if spec["fold"] is not None else "tout l'entraînement"
     label = f"{spec['stage']} · réglage {spec['cid']} · {where} · graine {spec['seed']} — {search.describe(spec['overrides'])}"
     run_info = {"run": {"key": spec["key"], "stage": spec["stage"], "cid": spec["cid"], "fold": spec["fold"], "slot": _SLOT,
-                        "gen": spec.get("gen"), "label": label[:110]}}
+                        "gen": spec.get("gen"), "label": label[:110], "context": spec.get("context", 30)}}
     meta_extra = {**(baseline_reference(spec["sensors"], spec["fold"]) or {}), **run_info}
 
     if spec.get("fake"):                                     # SIMULATION : rien n'est entraîné
@@ -159,21 +161,21 @@ def run_one(spec):
 
     t0 = time.perf_counter()
     if spec["fold"] is not None:
-        if _CACHE.get("fold") != (spec["fold"], spec["sensors"]):
+        if _CACHE.get("fold") != (spec["fold"], spec["sensors"], spec["context"]):
             _CACHE.pop("data", None)
-            fd = fold_data(spec["fold"], features=feats, train=train, folds=make_folds(train, n_splits=N_FOLDS))
-            _CACHE["data"], _CACHE["fold"] = run_data_from_fold(fd), (spec["fold"], spec["sensors"])
+            fd = fold_data(spec["fold"], features=feats, train=train, folds=make_folds(train, n_splits=N_FOLDS), context=spec["context"])
+            _CACHE["data"], _CACHE["fold"] = run_data_from_fold(fd), (spec["fold"], spec["sensors"], spec["context"])
             del fd
         data = _CACHE["data"]
         prep = time.perf_counter() - t0
         res, _ = train_run(data, cfg, journal=journal, device=spec["device"], meta_extra=meta_extra)
     else:                                                    # entraînement final : tout l'entraînement, test évalué une fois
         scaler = ConditionScaler().fit(train)
-        w = make_windows(scaler.transform(train), "train", features=feats)
+        w = make_windows(scaler.transform(train), "train", features=feats, context=spec["context"])
         data = RunData(X_tr=w.X, rul_tr=w.rul, reg_tr=w.regime)
         prep = time.perf_counter() - t0
         res, model = train_run(data, cfg, journal=journal, device=spec["device"], fixed_epochs=spec["fixed_epochs"], meta_extra=meta_extra)
-        td = load_test_data(features=feats, train=train)
+        td = load_test_data(features=feats, train=train, context=spec["context"])
         pred, logit = predict(model, td.windows.X, spec["device"], cap=cfg.cap)
         res["test"] = evaluate_by_subset(pred, td.windows.rul, td.subsets)
         res["test_pred"] = np.round(pred, 2).tolist()
@@ -266,7 +268,7 @@ def run_specs(specs, workers, results, dry_run=False, est_epochs=20, on_done=Non
 # ---------------------------------------------------------------------------------------------------------------------
 def make_spec(stage, cid, overrides, fold, seed, args, journal=False, fixed_epochs=None):
     return {"key": search.run_key(stage, args.sensors, cid, fold, seed), "stage": stage, "cid": cid, "overrides": overrides,
-            "fold": fold, "seed": seed, "sensors": args.sensors, "device": args.device, "threads": args.threads,
+            "fold": fold, "seed": seed, "sensors": args.sensors, "context": args.context, "device": args.device, "threads": args.threads,
             "max_epochs": args.epochs, "patience": args.patience, "fixed_epochs": fixed_epochs,
             "journal": str(JOURNAL) if journal else None, "live": args.live or args.fake, "live_dir": str(LIVE_DIR),
             "fake": args.fake, "fake_speed": args.fake_speed, "gen": GEN_OF.get(cid)}
@@ -533,6 +535,8 @@ def main():
     ap.add_argument("--epochs", type=int, default=None, help="nombre maximal d'époques (défaut : 50 ; 3 pour --smoke)")
     ap.add_argument("--patience", type=int, default=8)
     ap.add_argument("--sensors", choices=SENSOR_SETS, default="17")
+    ap.add_argument("--context", type=int, default=CONTEXT, help=f"historique visible par le réseau, en cycles (défaut {CONTEXT} ; 30 = "
+                    "fenêtres d'origine). Les résultats vont dans train_results.json pour 30, train_results_hN.json sinon")
     ap.add_argument("--device", default="cpu", help="cpu (défaut) ou cuda : à ne choisir que sur décision de l'utilisateur")
     ap.add_argument("--workers", type=int, default=None, help="entraînements en parallèle (défaut : 4, mesuré le plus efficace avec 8 cœurs ; 1 pour --smoke)")
     ap.add_argument("--threads", type=int, default=None, help="threads de calcul par entraînement (défaut : cœurs / workers)")
@@ -542,10 +546,14 @@ def main():
         return
     on_gpu = str(args.device).startswith("cuda")
     if on_gpu:                                               # avec le CUDA Graph, un seul entraînement sature le GPU (mesuré)
-        SEC_PER_EPOCH, DEBIT = SEC_PER_EPOCH_CUDA, "1 entraînement sur GPU"
+        ks = sorted(SEC_PER_EPOCH_CUDA)                              # interpolation linéaire entre les mesures
+        SEC_PER_EPOCH = round(float(np.interp(args.context, ks, [SEC_PER_EPOCH_CUDA[k] for k in ks])), 2)
+        DEBIT = f"1 entraînement sur GPU, historique de {args.context} cycles"
     args.workers = args.workers or (1 if (args.smoke or on_gpu) else 4)
     args.threads = args.threads or max(1, (os.cpu_count() or 4) // args.workers)
     args.epochs = args.epochs or (3 if args.smoke else 50)
+    if args.context != WINDOW:                               # un fichier de résultats par historique : jamais de mélange
+        RESULTS = PROCESSED / f"train_results_h{args.context}.json"
     if args.fake:                                            # la simulation a ses propres résultats et son propre dossier
         RESULTS = PROCESSED / "train_results_fake.json"
         LIVE_DIR = ROOT / "viz" / "entrainement" / "demo"
