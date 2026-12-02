@@ -59,3 +59,22 @@ Même mesure restreinte à des tranches de RUL réelle :
 **Conclusion** : sur FD001 et FD003, tout l'avantage du réseau en validation vient des moteurs encore très sains (RUL 146 à 195), qui **n'existent pas dans leur test** (maximum 145 ; 194 et 195 pour FD002 et FD004). Entre 6 et 145, les deux modèles sont à égalité. L'hypothèse de la fuite par le remplissage n'explique au plus qu'une petite part (historiques courts). Le reste de l'écart au test (environ 2 cycles sur 100 moteurs par jeu) est de l'ordre du bruit d'échantillonnage, et l'erreur de taux de l'entraînement final peut aussi y contribuer.
 
 La plage de validation 6 à 195 vient elle-même du test pris dans son ensemble. La resserrer jeu par jeu utiliserait davantage le test : ce choix sera posé à l'utilisateur, chiffres à l'appui. Le tri des pistes ne dépend pas de ce choix (les prédictions sont enregistrées).
+
+### 2. Question de l'utilisateur : et si le réseau savait de quelle flotte vient le moteur ?
+
+Essai ponctuel (script hors dépôt), réglage `ref`, 5 plis, 1 graine, validation seulement. La flotte est donnée en 4 entrées supplémentaires.
+
+| Validation « façon test » (RMSE) | sans la flotte | avec, valeurs 0 / 5 | avec, valeurs 0 / 1 jamais brouillées |
+|---|---|---|---|
+| Total | 20,40 | 21,59 (0 pli gagné sur 5) | 21,84 (0 sur 5) |
+| FD001 / FD002 | 19,23 / 20,09 | 19,74 / 21,82 | 19,70 / 21,88 |
+| FD003 / FD004 | 19,18 / 21,51 | 19,98 / 22,48 | 20,68 / 22,88 |
+| FD001 et FD003, RUL 6 à 145 | 17,24 | 17,70 | 18,02 |
+| FD001 et FD003 : part des prédictions au-dessus de 145 | 18 % | 17 % | 17 % |
+
+- **La flotte n'aide pas, elle dégrade** (les deux codages, aucun pli gagné). Cause non établie.
+- **Elle n'apprend pas la limite de 145** : à l'entraînement, FD001 et FD003 montent à 361 et 524 cycles restants (FD002 377, FD004 542). La limite n'existe que dans leur test.
+- La tête « mode de panne » n'aurait plus de sens : la flotte donne directement l'étiquette.
+- Correction d'une affirmation précédente : une limite par flotte ne demande pas que le réseau connaisse la flotte. On peut l'appliquer après coup aux prédictions (le fichier de test dit la flotte) ; cela reste une règle tirée des réponses du test.
+
+La décision initiale (pas de flotte en entrée) est conservée.
