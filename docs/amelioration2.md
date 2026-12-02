@@ -1,0 +1,28 @@
+# Deuxième campagne d'amélioration (à partir du 2026-12-02 au soir)
+
+Accord de l'utilisateur : « Tu fais tout ce que tu veux, réfléchis bien à toutes les possibilités d'amélioration. Tu peux faire tous les tests aussi longs que tu veux sur ce PC. L'objectif, c'est d'atteindre le meilleur score que tu peux. » Commits, push et notifications aux jalons.
+
+Point de départ : le modèle final de la première campagne (`amelioration.md`), RMSE 17,90 sur le test, 18,78 en validation « façon test ».
+
+## Protocole (fixé avant le premier essai)
+
+- **Mesure principale** : la même qu'à la première campagne. Validation « façon test » : chaque moteur pèse autant ; cycles à partir du 30e dont la vraie RUL est entre 6 et 195 ; RMSE moyen sur les 5 plis.
+- **Trois découpages des moteurs en 5 plis** : A (graine 42, celui de la première campagne) sert à trier les pistes ; B (graine 7) et C (graine 2024) n'ont jamais servi et ne servent qu'à **confirmer** les candidats retenus sur A. Un gain visible seulement sur A est considéré comme un artefact de sélection.
+- **Garde-fou** : le même RMSE sur les RUL 6 à 125 (moteurs qui se dégradent déjà) ne doit pas empirer. Un gain venu seulement des moteurs encore sains ne compte pas.
+- **Incertitude** : écart entre deux modèles accompagné d'un intervalle à 95 % par rééchantillonnage des moteurs (mêmes moteurs, mêmes cycles pour les deux).
+- **Pas d'arrêt précoce** : nombre de passages fixé d'avance, le même en validation et à l'entraînement final (la première campagne avait un écart entre les deux).
+- **Interdits** : se servir du test pour choisir quoi que ce soit ; entraîner ou adapter un modèle sur les trajectoires de test, même sans les réponses ; poser des plafonds par flotte tirés des réponses du test.
+- **Test** : lu **une seule fois à la toute fin**, avec une liste de modèles fermée et écrite avant. Ce sera la troisième lecture du test (2026-12-01 et 2026-12-02 matin) : le chiffre sera un peu moins neutre qu'un premier essai.
+- **Règle pour changer le résultat officiel** (annoncée à l'utilisateur et acceptée) : gain d'au moins 0,3 en validation, confirmé au test. Alors rapport, diaporama et tableau de bord sont mis à jour ; sinon 17,90 reste officiel et cette campagne devient une annexe.
+
+## Pistes prévues
+
+1. **Âge du moteur** (nombre de vols déjà effectués) : connu au test, absent des deux modèles pour les historiques de plus de 120 cycles.
+2. **Méthodes à arbres** : plus de variables (historique complet, moyennes lissées, indicateur d'usure), LightGBM, XGBoost, CatBoost, réglages recherchés.
+3. **Modèle séquentiel sur toute la vie** : il lit l'historique entier et prédit à chaque cycle, au lieu d'une fenêtre de 120 cycles.
+4. **Réseau à fenêtre** : étirement du temps, force du décalage, durée d'entraînement, sorties sous forme de distribution, tailles.
+5. **Méthode par ressemblance** (gagnante du concours PHM08).
+6. **Après prédiction** : cohérence dans le temps (les prédictions passées du même moteur), combinaison apprise des modèles.
+7. Estimation d'une fourchette, et version « prudente » pour le score de sécurité PHM08.
+
+## Résultats
