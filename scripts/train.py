@@ -172,7 +172,7 @@ def run_one(spec):
     else:                                                    # entraînement final : tout l'entraînement, test évalué une fois
         scaler = ConditionScaler().fit(train)
         w = make_windows(scaler.transform(train), "train", features=feats, context=spec["context"])
-        data = RunData(X_tr=w.X, rul_tr=w.rul, reg_tr=w.regime)
+        data = RunData(X_tr=w.X, rul_tr=w.rul, reg_tr=w.regime, eng_tr=w.engine_id)
         prep = time.perf_counter() - t0
         res, model = train_run(data, cfg, journal=journal, device=spec["device"], fixed_epochs=spec["fixed_epochs"], meta_extra=meta_extra)
         td = load_test_data(features=feats, train=train, context=spec["context"])

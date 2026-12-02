@@ -17,10 +17,10 @@ import numpy as np
 import torch
 from torch import nn
 
-from .metrics import evaluate, evaluate_by_subset
-from .model import CnnGru, ModelConfig, describe, n_params, weight_layers
+from .metrics import engine_weights, evaluate, evaluate_by_subset, evaluate_engines
+from .model import ModelConfig, build_model, describe, n_params, weight_layers
 from . import search
-from .windows import cap_rul
+from .windows import WINDOW, cap_rul
 
 
 @dataclass
@@ -47,6 +47,13 @@ class TrainConfig:
     sched: str = "none"          # "cosine" : le taux d'apprentissage descend de lr à 1 % de lr sur `sched_epochs` époques, puis reste bas
     sched_epochs: int = 0        # 0 = max_epochs
     ema: float = 0.0             # 0 = désactivé ; sinon décroissance de la moyenne mobile exponentielle des poids (0,99 ; 0,999), utilisée pour valider
+    # Leviers de la campagne du 2026-12-02 (docs/amelioration.md) ; tous désactivés par défaut
+    hist_crop: float = 0.0       # probabilité, par fenêtre, de raccourcir au hasard l'historique visible (entraînement seulement)
+    engine_alpha: float = 0.0    # poids de chaque fenêtre ∝ (fenêtres de son moteur)^-alpha : 1 = chaque moteur pèse autant
+    late_weight: float = 1.0     # > 1 : une prédiction trop optimiste (tardive) coûte plus qu'une prédiction prudente
+    huber: float = 0.0           # > 0 : perte de Huber (seuil en unités RUL / plafond) à la place de l'erreur quadratique
+    arch: str = "gru"            # architecture (voir cmapss/model.py)
+    stop_on: str = "rmse"        # mesure de validation de l'arrêt précoce : "rmse" (par fenêtre) ou "rmse_moteur" (façon test)
     log_kernels: bool = True     # écrire les noyaux de la convolution 1 à chaque époque (lourd : désactivé pour les journaux en direct)
 
     def to_dict(self):
@@ -61,7 +68,9 @@ def train_config(overrides=None, preset="", **kw):
     channels, hidden = search.SIZES[f["size"]]
     fields = dict(preset=preset, cap=f["cap"], lam=f["lam"], lr=f["lr"], batch_size=f["batch_size"], dropout=f["dropout"],
                   input_noise=f["input_noise"], weight_decay=f["weight_decay"], channels=channels, hidden=hidden,
-                  kernel=f["kernel"], bias_noise=f["bias_noise"], sched=f["sched"], sched_epochs=f["sched_epochs"], ema=f["ema"])
+                  kernel=f["kernel"], bias_noise=f["bias_noise"], sched=f["sched"], sched_epochs=f["sched_epochs"], ema=f["ema"],
+                  hist_crop=f["hist_crop"], engine_alpha=f["engine_alpha"], late_weight=f["late_weight"], huber=f["huber"],
+                  arch=f["arch"])
     fields.update(kw)                                        # les arguments explicites l'emportent sur le réglage
     return TrainConfig(**fields)
 
@@ -84,6 +93,8 @@ class RunData:
     reg_va: np.ndarray = None
     sub_va: np.ndarray = None    # jeu (FD001...) de chaque fenêtre de validation
     probe: dict = None           # moteur de démonstration : X, rul, end_cycle, engine, et X_act (lot pour les activations)
+    eng_tr: np.ndarray = None    # identifiant du moteur de chaque fenêtre d'entraînement (nécessaire si engine_alpha > 0)
+    eng_va: np.ndarray = None    # idem en validation : donne les métriques « façon test » (chaque moteur pèse autant)
 
 
 def set_seed(seed, device="cpu"):
@@ -95,9 +106,21 @@ def set_seed(seed, device="cpu"):
         torch.backends.cudnn.benchmark = False
 
 
-def multitask_loss(rul_pred, rul_true, logit, regime, lam):
-    """(perte totale, MSE, BCE). rul_pred et rul_true sont déjà divisés par le plafond ; regime vaut 0 ou 1."""
-    mse = torch.mean((rul_pred - rul_true) ** 2)
+def multitask_loss(rul_pred, rul_true, logit, regime, lam, weight=None, late_weight=1.0, huber=0.0):
+    """(perte totale, MSE, BCE). rul_pred et rul_true sont déjà divisés par le plafond ; regime vaut 0 ou 1.
+
+    La « MSE » rendue est le terme de RUL de la perte : erreur quadratique, ou Huber si `huber` > 0 (égale à l'erreur
+    quadratique sous le seuil) ; `late_weight` > 1 pèse plus les erreurs optimistes (somme des deux poids inchangée) ;
+    `weight` : un poids par fenêtre."""
+    d = rul_pred - rul_true
+    e = d ** 2
+    if huber > 0:
+        e = torch.where(d.abs() <= huber, e, huber * (2.0 * d.abs() - huber))
+    if late_weight != 1.0:
+        e = e * torch.where(d > 0, 2.0 * late_weight / (1.0 + late_weight), 2.0 / (1.0 + late_weight))
+    if weight is not None:
+        e = e * weight
+    mse = torch.mean(e)
     bce = nn.functional.binary_cross_entropy_with_logits(logit, regime.float())
     return mse + lam * bce, mse, bce
 
@@ -153,6 +176,10 @@ def layer_stats(model, x_act, device="cpu"):
     return layers, np.round(kernels, 3).tolist()
 
 
+VAL_KEYS = ("val_loss", "val_mse", "val_bce", "rmse", "score", "bias", "late_rate", "regime_acc",
+            "rmse_moteur", "score_moteur", "bias_moteur", "late_rate_moteur")
+
+
 def val_metrics(model, data, cfg, device):
     pred, logit = predict(model, data.X_va, device, cap=cfg.cap)
     m = evaluate(pred, data.rul_va)
@@ -163,12 +190,30 @@ def val_metrics(model, data, cfg, device):
     m["val_loss"] = mse + cfg.lam * bce
     m["val_mse"], m["val_bce"] = mse, bce
     m["regime_acc"] = float(((logit > 0).astype(int) == data.reg_va).mean())
+    if data.eng_va is not None:                               # façon test : chaque moteur pèse autant
+        e = evaluate_engines(pred, data.rul_va, data.eng_va)
+        m.update({f"{k}_moteur": e[k] for k in ("rmse", "score", "bias", "late_rate")})
     return m, pred
 
 
+def _crop_history(xb, p, min_len=WINDOW):
+    """Avec la probabilité `p`, ne garde que les k derniers cycles d'une fenêtre (k au hasard entre `min_len` et la longueur),
+    complétés au début en répétant le premier cycle gardé. La longueur du palier de remplissage ne dit alors plus l'âge du
+    moteur. Les `min_len` derniers cycles ne changent jamais. Formes fixes : utilisable dans un CUDA Graph."""
+    b, t, f = xb.shape
+    min_len = min(min_len, t)
+    k = torch.randint(min_len, t + 1, (b,), device=xb.device)
+    start = torch.where(torch.rand(b, device=xb.device) < p, t - k, torch.zeros_like(k))
+    idx = torch.maximum(torch.arange(t, device=xb.device).unsqueeze(0), start.unsqueeze(1))
+    return torch.gather(xb, 1, idx.unsqueeze(2).expand(b, t, f))
+
+
 def _perturb(xb, cfg):
-    """Perturbations des entrées, à l'entraînement seulement : bruit indépendant par valeur (`input_noise`), puis décalage
-    constant par fenêtre et par canal (`bias_noise`), qui imite la variation d'un moteur à l'autre."""
+    """Perturbations des entrées, à l'entraînement seulement : historique raccourci au hasard (`hist_crop`), bruit indépendant
+    par valeur (`input_noise`), puis décalage constant par fenêtre et par canal (`bias_noise`), qui imite la variation d'un
+    moteur à l'autre."""
+    if cfg.hist_crop > 0:
+        xb = _crop_history(xb, cfg.hist_crop)
     if cfg.input_noise > 0:
         xb = xb + cfg.input_noise * torch.randn_like(xb)
     if cfg.bias_noise > 0:
@@ -216,10 +261,10 @@ class _GraphStep:
     - X, y, reg et le modèle doivent rester vivants tant que le graphe existe (le graphe lit leurs adresses mémoire).
     """
 
-    def __init__(self, model, X, y, reg, cfg):
+    def __init__(self, model, X, y, reg, cfg, w=None):
         dev = X.device
         self.size = cfg.batch_size
-        self._keep = (model, X, y, reg)
+        self._keep = (model, X, y, reg, w)
         self.idx = torch.zeros(self.size, dtype=torch.long, device=dev)
         self.sums = torch.zeros(3, device=dev)    # perte, MSE, BCE (× taille du lot), cumulés sur l'époque
         self.run = torch.zeros(2, device=dev)     # MSE, BCE cumulés depuis le dernier événement `batch`
@@ -227,7 +272,8 @@ class _GraphStep:
         def step():
             xb = _perturb(X[self.idx], cfg)
             r, l = model(xb)
-            loss, mse, bce = multitask_loss(r, y[self.idx], l, reg[self.idx], cfg.lam)
+            loss, mse, bce = multitask_loss(r, y[self.idx], l, reg[self.idx], cfg.lam, None if w is None else w[self.idx],
+                                            cfg.late_weight, cfg.huber)
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
             v = torch.stack([loss.detach(), mse.detach(), bce.detach()])
@@ -274,9 +320,9 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     if use_graph and len(data.X_tr) < cfg.batch_size:            # moins d'un lot complet : la boucle ordinaire suffit
         use_graph = False
     n_feat = data.X_tr.shape[2]
-    model = CnnGru(model_cfg or ModelConfig(n_features=n_feat, channels=tuple(cfg.channels), hidden=cfg.hidden,
-                                            kernel=cfg.kernel, dropout=cfg.dropout,
-                                            window=int(data.X_tr.shape[1]))).to(device)   # longueur réelle de l'historique
+    model = build_model(model_cfg or ModelConfig(n_features=n_feat, channels=tuple(cfg.channels), hidden=cfg.hidden,
+                                                 kernel=cfg.kernel, dropout=cfg.dropout, arch=cfg.arch,
+                                                 window=int(data.X_tr.shape[1]))).to(device)   # longueur réelle de l'historique
     if cfg.weight_decay > 0:
         opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay, fused=use_graph)
     else:
@@ -284,9 +330,16 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     X = torch.from_numpy(np.ascontiguousarray(data.X_tr)).to(device)
     y = torch.from_numpy((cap_rul(data.rul_tr, cfg.cap) / cfg.cap).astype(np.float32)).to(device)
     reg = torch.from_numpy(data.reg_tr.astype(np.int64)).to(device)
+    sw = None
+    if cfg.engine_alpha > 0:
+        if data.eng_tr is None:
+            raise ValueError("engine_alpha > 0 demande les identifiants de moteur (RunData.eng_tr)")
+        sw = torch.from_numpy(engine_weights(data.eng_tr, cfg.engine_alpha).astype(np.float32)).to(device)
     n = len(X)
     gen = torch.Generator().manual_seed(cfg.seed)            # l'ordre des lots ne dépend que de la graine
     has_val = data.X_va is not None and fixed_epochs is None
+    if has_val and cfg.stop_on == "rmse_moteur" and data.eng_va is None:
+        raise ValueError("stop_on='rmse_moteur' demande les identifiants de moteur de validation (RunData.eng_va)")
     stopper = EarlyStopping(cfg.patience)
     log = journal.log if journal is not None else (lambda *a, **k: None)
     probe = data.probe
@@ -314,7 +367,7 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
     history, t_start, epoch = [], time.perf_counter(), 0
     total_epochs = fixed_epochs or cfg.max_epochs
     stopped_early = False
-    gs = _GraphStep(model, X, y, reg, cfg) if use_graph else None
+    gs = _GraphStep(model, X, y, reg, cfg, sw) if use_graph else None
     # le cosinus s'étale sur max_epochs même quand le nombre d'époques est imposé : l'entraînement final suit le taux validé
     horizon = (cfg.sched_epochs or cfg.max_epochs) * (n // cfg.batch_size if use_graph else -(-n // cfg.batch_size))
     t_step = 0
@@ -357,7 +410,8 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
                 idx = perm[i:i + cfg.batch_size].to(device)
                 xb = _perturb(X[idx], cfg)
                 r, l = model(xb)
-                loss, mse, bce = multitask_loss(r, y[idx], l, reg[idx], cfg.lam)
+                loss, mse, bce = multitask_loss(r, y[idx], l, reg[idx], cfg.lam, None if sw is None else sw[idx],
+                                                cfg.late_weight, cfg.huber)
                 opt.zero_grad(set_to_none=True)
                 loss.backward()
                 nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
@@ -375,14 +429,14 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
         row = {"epoch": epoch, "train_loss": tr_loss, "train_mse": tr_mse, "train_bce": tr_bce}
         if has_val:
             m, _ = val_metrics(ev, data, cfg, device)
-            row.update({k: m[k] for k in ("val_loss", "val_mse", "val_bce", "rmse", "score", "bias", "late_rate", "regime_acc")})
+            row.update({k: m[k] for k in VAL_KEYS if k in m})
         row["seconds"] = round(time.perf_counter() - t0, 2)
         history.append(row)
         log("epoch", **{k: (round(v, 6) if isinstance(v, float) else v) for k, v in row.items()}, lr=cfg.lr)
         snapshot(epoch)
         if has_val:
-            was_best = row["rmse"] < stopper.best
-            stop = stopper.step(row["rmse"], epoch, ev)
+            was_best = row[cfg.stop_on] < stopper.best
+            stop = stopper.step(row[cfg.stop_on], epoch, ev)
             if was_best:
                 log("best", epoch=epoch, rmse=round(row["rmse"], 4), score=round(row["score"], 2))
             if stop:
@@ -397,9 +451,9 @@ def train_run(data, cfg, journal=None, device="cpu", fixed_epochs=None, model_cf
               "threads": torch.get_num_threads(), "history": history}
     if has_val:
         m, pred = val_metrics(ev, data, cfg, device)
-        result["val"] = {k: float(m[k]) for k in ("rmse", "score", "bias", "late_rate", "regime_acc", "val_loss")}
+        result["val"] = {k: float(m[k]) for k in VAL_KEYS if k in m and k not in ("val_mse", "val_bce")}
         result["val_by_subset"] = evaluate_by_subset(pred, data.rul_va, data.sub_va)
-        diff = abs(m["rmse"] - stopper.best)
+        diff = abs(m[cfg.stop_on] - stopper.best)
         log("final", **result["val"], best_epoch=stopper.best_epoch, epochs_run=epoch, seconds=result["seconds"])
         log("check", name="restored_model_equals_best_epoch", max_abs_diff_rmse=float(diff), ok=bool(diff < 1e-4))
     else:
@@ -426,4 +480,5 @@ def run_data_from_fold(fd, with_probe=True):
     m = fd.val_in_range
     return RunData(X_tr=fd.train.X, rul_tr=fd.train.rul, reg_tr=fd.train.regime,
                    X_va=fd.val.X[m], rul_va=fd.val.rul[m], reg_va=fd.val.regime[m],
-                   sub_va=subset_of(fd.val.engine_id[m]), probe=make_probe(fd) if with_probe else None)
+                   sub_va=subset_of(fd.val.engine_id[m]), probe=make_probe(fd) if with_probe else None,
+                   eng_tr=fd.train.engine_id, eng_va=fd.val.engine_id[m])

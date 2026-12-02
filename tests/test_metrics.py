@@ -64,3 +64,16 @@ def test_evaluate_et_par_jeu():
 def test_formes_differentes():
     with pytest.raises(ValueError):
         rmse([1, 2], [1])
+
+
+def test_chaque_moteur_pese_autant_dans_la_validation_facon_test():
+    from cmapss.metrics import engine_weights, evaluate_engines
+    eng = ["a"] * 3 + ["b"]                      # a : 3 fenêtres, b : 1
+    w = engine_weights(eng)
+    assert w[:3].sum() == pytest.approx(w[3]) and w.mean() == pytest.approx(1.0)
+    assert np.allclose(engine_weights(eng, alpha=0.0), 1.0)
+    pred, true = np.array([10.0, 10.0, 10.0, 30.0]), np.array([10.0, 10.0, 10.0, 20.0])
+    m = evaluate_engines(pred, true, eng)
+    assert m["n"] == 2 and m["rmse"] == pytest.approx(50 ** 0.5)   # (0 + 100) / 2
+    assert m["bias"] == pytest.approx(5.0) and m["late_rate"] == pytest.approx(0.5)
+    assert m["score"] == pytest.approx(np.exp(1.0) - 1.0)          # (0 + e^(10/10) - 1) / 2 × 2 moteurs

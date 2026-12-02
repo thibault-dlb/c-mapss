@@ -27,7 +27,9 @@ SPACE = {
 # Valeurs par défaut = réseau de l'essai de 12 époques (sans régularisation)
 DEFAULT = {"dropout": 0.0, "input_noise": 0.0, "weight_decay": 0.0, "size": "moyen", "kernel": 5, "lr": 1e-3,
            "batch_size": 256, "lam": 0.05, "cap": 150,
-           "bias_noise": 0.0, "sched": "none", "sched_epochs": 0, "ema": 0.0}
+           "bias_noise": 0.0, "sched": "none", "sched_epochs": 0, "ema": 0.0,
+           # Leviers de la campagne du 2026-12-02 (docs/amelioration.md), neutres par défaut
+           "hist_crop": 0.0, "engine_alpha": 0.0, "late_weight": 1.0, "huber": 0.0, "arch": "gru"}
 # size -> (canaux des deux convolutions, unités du GRU)
 SIZES = {"petit": ((16, 32), 32), "moyen": ((32, 64), 64), "grand": ((64, 128), 128)}
 
@@ -65,7 +67,8 @@ def describe(overrides):
     if not m:
         return "défaut"
     names = {"input_noise": "bruit", "weight_decay": "décroissance", "batch_size": "lot", "size": "taille", "lam": "λ",
-             "bias_noise": "décalage", "sched": "taux", "sched_epochs": "époques du taux"}
+             "bias_noise": "décalage", "sched": "taux", "sched_epochs": "époques du taux", "hist_crop": "raccourci",
+             "engine_alpha": "poids par moteur", "late_weight": "coût du retard", "arch": "réseau"}
     return " · ".join(f"{names.get(k, k)} {str(v).replace('.', ',')}" for k, v in m.items())
 
 

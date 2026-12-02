@@ -63,3 +63,25 @@ def evaluate_by_subset(pred, true, subsets):
     out = {fd: evaluate(pred[subsets == fd], true[subsets == fd]) for fd in SUBSETS if (subsets == fd).any()}
     out["total"] = evaluate(pred, true)
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Validation « façon test » : le test donne une seule prédiction par moteur, à un moment pris au hasard. Chaque moteur de
+# validation doit donc peser autant qu'un autre, quel que soit le nombre de fenêtres que sa durée de vie lui donne.
+def engine_weights(engine_ids, alpha=1.0):
+    """Poids de chaque fenêtre : (nombre de fenêtres de son moteur)^-alpha, ramenés à une moyenne de 1."""
+    _, inverse, counts = np.unique(np.asarray(engine_ids).astype(str), return_inverse=True, return_counts=True)
+    w = counts[inverse].astype(float) ** -float(alpha)
+    return w / w.mean()
+
+
+def evaluate_engines(pred, true, engine_ids):
+    """Métriques attendues pour « une fenêtre au hasard par moteur » : `rmse`, `bias`, `late_rate` pondérés par moteur et
+    `score` = score PHM08 attendu pour autant de coupes qu'il y a de moteurs."""
+    pred, true = _arrays(pred, true)
+    w = engine_weights(engine_ids)
+    d = pred - true
+    n_engines = len(np.unique(np.asarray(engine_ids).astype(str)))
+    mean = lambda v: float((w * v).sum() / w.sum())
+    return {"n": int(n_engines), "rmse": mean(d ** 2) ** 0.5, "score": mean(phm_penalty(d)) * n_engines,
+            "bias": mean(d), "late_rate": mean((d > 0).astype(float))}
