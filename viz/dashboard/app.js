@@ -122,7 +122,8 @@
     let g = `<line x1="${L}" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}" stroke="var(--line)"/><line x1="${L}" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}" stroke="var(--line)"/>` +
       `<text x="${L - 6}" y="${y(lo) + 4}" text-anchor="end">${lo}</text><text x="${L - 6}" y="${y(hi) + 4}" text-anchor="end">${hi}</text><text x="${(W + L - R) / 2}" y="${H - 2}" text-anchor="middle">error after each pass</text>`;
     g += `<path d="${v.map((e, i) => `${i ? "L" : "M"}${x(i)},${y(e)}`).join("")}" fill="none" stroke="var(--best)" stroke-width="2.5" stroke-linejoin="round"/>`;
-    const n = v.length - 1;
+    const n = v.length - 1, m = v.indexOf(Math.min(...v));
+    if (m !== n) g += `<circle cx="${x(m)}" cy="${y(v[m])}" r="5" fill="var(--card)" stroke="var(--best)" stroke-width="2.5"/><text class="val" x="${x(m)}" y="${y(v[m]) - 10}" text-anchor="middle">best ${f1(v[m])}</text>`;
     g += `<circle cx="${x(n)}" cy="${y(v[n])}" r="5" fill="var(--best)" stroke="var(--card)" stroke-width="2"/><text class="val" x="${x(n) + 9}" y="${y(v[n]) + 4}">${f1(v[n])}</text>`;
     box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
   }
