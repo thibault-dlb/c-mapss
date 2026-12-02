@@ -112,3 +112,24 @@ Sur les 5 plis (graine 0), critères A et B :
 - Optimisation (plis 0 et 1) : aucun réglage de taux, de lot, d'EMA ou de décroissance ne fait mieux, hormis `ema099` (−0,06, dans le bruit). 120 cycles d'historique reste le meilleur (30 : 23,12 ; 60, 90 et 150 : environ 20,25 contre 19,36).
 - **Entrée « écart au début de vie » pour le réseau (`delta`)** : gagne sur les 3 plis mesurés ensemble (19,14 contre 19,90, 2 plis sur 3). Mélangée à la référence enrichie (`delta` + `gb_delta_long`) : 18,66 contre 19,90 (3/3). **Plis 3 et 4 non faits.**
 - **Interruption à 9 h 44** : les deux calculs en arrière-plan ont été arrêtés faute de mémoire. Deux calculs gourmands tournaient en même temps (entrées `delta` sur la carte graphique et référence enrichie sur le processeur). Perdus : `delta` plis 3 et 4, `gb_delta_long` pli 4, et toutes les combinaisons `d_*` (aucune faite).
+
+### 5. Choix du modèle final (écrit le 2026-12-02 à 10 h 06, avant toute lecture du test)
+
+Derniers essais (5 plis) : réseau avec écarts au début de vie (`delta`, 3 graines) 19,49 ; `d_ema099` 19,38 ; `d_moyen` 19,42 ; `d_gru2` 19,54 ; référence enrichie `gb_delta_long` 20,14.
+
+| Mélange | RMSE « façon test » | contre `ref` |
+|---|---|---|
+| 3 parts `delta` + 2 parts `gb_delta_long` | 18,71 | 5/5 |
+| `d_ema099` + `gb_delta_long` | 18,77 | 5/5 |
+| **`delta` + `gb_delta_long` (parts égales)** | **18,78** | **5/5** |
+| 3 réseaux + `gb_delta_long` | 18,78 | 5/5 |
+
+Les écarts entre ces mélanges (au plus 0,15) sont dans le bruit : on retient le plus simple, **`delta` + `gb_delta_long` à parts égales**.
+
+Évalués **une seule fois** sur le test, liste fermée :
+1. `delta+gb_delta_long` : le modèle final ;
+2. `delta` (5 graines) et `gb_delta_long` : ses deux moitiés ;
+3. `ref` (5 graines) : le réseau d'hier, erreur de taux corrigée ;
+4. `baseline` : la référence d'origine (doit redonner 21,67, ce qui contrôle la chaîne).
+
+Critère A : prédictions brutes. Critère B, toujours signalé : prédictions plafonnées à la plus grande RUL du test de chaque jeu.
