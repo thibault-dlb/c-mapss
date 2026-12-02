@@ -75,3 +75,13 @@ Lancée pour 100 minutes, arrêtée au bout d'environ 60 par Claude Code, qui a 
 | deuxième : convolutions dilatées, 150 passages, noyau 3 | 16,97 |
 
 **Rien n'est acquis** : c'est le meilleur de 39 essais, sur 2 plis et une seule graine, donc un chiffre optimiste. La vérification des meilleurs réglages sur les 5 plis n'a pas eu lieu. La recherche reprend où elle en était (les entraînements faits ne sont pas refaits).
+
+### 4. Point d'étape le 2026-12-02 à 22 h 35 (découpage A, 5 plis)
+
+| | RMSE | Écart moyen (vols) | RUL 6-125 | RUL 6-65 | RUL 6-25 |
+|---|---|---|---|---|---|
+| ancien modèle final reconstitué | 18,93 | 13,4 | 10,2 | 5,5 | 2,9 |
+| meilleur modèle seul (réseau à fenêtre avec l'âge) | 17,96 | 12,0 | 9,5 | 4,4 | 2,9 |
+| meilleur mélange (sélection gloutonne, 27 modèles) | **16,98** | **11,3** | 8,3 | 3,8 | 2,6 |
+
+Les colonnes « RUL » donnent l'écart moyen en valeur absolue sur ces plages. Le mélange passe de 17,13 à 16,98 depuis que le perceptron réparé et l'essai avec les conditions de vol sont dans la liste. Chiffres **non confirmés** sur les découpages B et C, et un peu optimistes (le mélange est choisi sur A). Test non lu.

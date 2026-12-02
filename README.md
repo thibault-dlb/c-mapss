@@ -2,6 +2,8 @@
 
 Projet étudiant : entraîner un modèle d'IA pour la **maintenance prédictive** (prédiction de la durée de vie restante, RUL) sur le jeu de données NASA C-MAPSS.
 
+**Rapport non technique (en anglais, PDF de 10 pages) : [reports/C-MAPSS_report.pdf](reports/C-MAPSS_report.pdf).** Il présente le modèle de la première campagne d'amélioration ; une deuxième campagne est en cours ([docs/amelioration2.md](docs/amelioration2.md)).
+
 ## Objectif du projet
 
 ### Problème posé
