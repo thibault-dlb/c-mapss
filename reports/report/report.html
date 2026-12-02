@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How many flights are left? · C-MAPSS project report</title>
+<meta name="author" content="Thibault Tripier de Laubrière, Adam Verley, Alexandre Louis, Jules Gillet">
+<style>
+  :root {
+    --ink: #1F2328; --muted: #5A616B; --line: #D9DED6; --sage: #5E7F64; --sage-d: #3F5E46;
+    --sage-l: #EEF3EC; --sage-m: #D6E1D2; --base: #C85E0A; --v1: #008FA8; --final: #6A3BD6; --fail: #B42318;
+  }
+  @page {
+    size: A4; margin: 17mm 19mm 19mm 19mm;
+    @bottom-left { content: "How many flights are left?  ·  C-MAPSS project report"; font: 7.5pt "Segoe UI", sans-serif; color: #858B84; }
+    @bottom-right { content: counter(page) " / " counter(pages); font: 7.5pt "Segoe UI", sans-serif; color: #858B84; }
+  }
+  @page cover { margin: 0; @bottom-left { content: none; } @bottom-right { content: none; } }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; font-size: 10pt; line-height: 1.5; color: var(--ink); background: #fff; }
+  p { margin: 0 0 2.4mm; }
+  .page { break-before: page; }
+  h1, h2, h3 { margin: 0; font-weight: 600; line-height: 1.2; }
+  h2 { font-size: 19pt; margin-bottom: 4mm; display: flex; align-items: center; gap: 3.5mm; }
+  h2 .n { color: var(--sage); font-size: 13pt; font-weight: 700; border: 1.5px solid var(--sage); border-radius: 50%; width: 9mm; height: 9mm; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  table.compact { font-size: 8.4pt; margin: 1mm 0 2.5mm; }
+  table.compact th { padding: 1.1mm 1.6mm; font-size: 7.4pt; }
+  table.compact td { padding: 1mm 1.6mm; }
+  h3 { font-size: 11.5pt; margin: 4.5mm 0 1.8mm; color: var(--sage-d); }
+  .lead { font-size: 11pt; color: #33383F; }
+  .muted { color: var(--muted); }
+  strong { font-weight: 600; }
+  figure { margin: 3mm 0 3.5mm; break-inside: avoid; }
+  figure img, figure svg { display: block; width: 100%; height: auto; }
+  figcaption { font-size: 8.3pt; color: var(--muted); margin-top: 1.5mm; line-height: 1.4; }
+  figcaption b { color: var(--ink); font-weight: 600; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; align-items: start; }
+  .split { display: grid; grid-template-columns: 1.05fr 1fr; gap: 7mm; align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 9pt; margin: 2mm 0 3mm; break-inside: avoid; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 8pt; text-transform: uppercase; letter-spacing: .04em; border-bottom: 1.5px solid var(--ink); padding: 1.6mm 2mm; }
+  td { border-bottom: 1px solid var(--line); padding: 1.5mm 2mm; }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.total td { font-weight: 600; border-bottom: 1.5px solid var(--ink); }
+  .sw { display: inline-block; width: 2.6mm; height: 2.6mm; border-radius: .6mm; margin-right: 1.6mm; transform: translateY(.2mm); }
+  .callout { background: var(--sage-l); border-left: 1.2mm solid var(--sage); border-radius: 0 2mm 2mm 0; padding: 3mm 4mm; margin: 3mm 0; break-inside: avoid; }
+  .callout p:last-child { margin: 0; }
+  ul.plain { margin: 0 0 2.4mm; padding-left: 4.5mm; }
+  ul.plain li { margin-bottom: 1.4mm; }
+  ol.ideas { list-style: none; padding: 0; margin: 0; counter-reset: idea; }
+  ol.ideas li { counter-increment: idea; position: relative; padding-left: 10mm; margin-bottom: 2.6mm; }
+  ol.ideas li::before { content: counter(idea); position: absolute; left: 0; top: .3mm; width: 6.5mm; height: 6.5mm; border-radius: 50%; background: var(--final); color: #fff; font-weight: 700; font-size: 9pt; display: flex; align-items: center; justify-content: center; }
+
+  /* Couverture */
+  .cover { page: cover; width: 210mm; height: 297mm; position: relative; background: var(--sage-m); overflow: hidden; }
+  .cover .band { position: absolute; left: 0; right: 0; top: 0; height: 178mm; background: linear-gradient(180deg, #DCE6D8 0%, #CBD9C6 100%); }
+  .cover .art { position: absolute; left: 0; right: 0; top: 92mm; }
+  .cover .art img { width: 210mm; display: block; }
+  .cover .top { position: absolute; left: 20mm; right: 20mm; top: 26mm; }
+  .cover .kicker { font-size: 9pt; letter-spacing: .18em; text-transform: uppercase; color: var(--sage-d); font-weight: 600; }
+  .cover h1 { font-size: 40pt; line-height: 1.05; margin: 6mm 0 5mm; letter-spacing: -.01em; }
+  .cover .sub { font-size: 13.5pt; color: #39403A; max-width: 150mm; line-height: 1.4; }
+  .cover .bottom { position: absolute; left: 0; right: 0; top: 178mm; bottom: 0; background: #F4F7F2; padding: 13mm 20mm 0; }
+  .cover .nums { display: flex; align-items: flex-end; gap: 7mm; }
+  .cover .nums .k { display: flex; flex-direction: column; }
+  .cover .nums .v { font-size: 34pt; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .cover .nums .l { font-size: 8.5pt; color: var(--muted); margin-top: 1.5mm; text-transform: uppercase; letter-spacing: .08em; }
+  .cover .nums .arrow { font-size: 20pt; color: #9AA29A; padding-bottom: 7mm; }
+  .cover .nums .unit { font-size: 10pt; color: var(--muted); padding-bottom: 7.5mm; max-width: 40mm; line-height: 1.3; }
+  .cover .authors { margin-top: 15mm; border-top: 1px solid var(--line); padding-top: 6mm; display: grid; grid-template-columns: 1fr 1fr; gap: 2mm 10mm; font-size: 11.5pt; font-weight: 600; }
+  .cover .meta { margin-top: 8mm; font-size: 9pt; color: var(--muted); }
+
+  /* Résumé */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3.5mm; margin: 4mm 0 5mm; }
+  .tile { background: var(--sage-l); border-radius: 2.5mm; padding: 3.5mm 3.5mm 3mm; break-inside: avoid; }
+  .tile .v { font-size: 21pt; font-weight: 700; line-height: 1; color: var(--final); font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 11pt; color: var(--muted); font-weight: 600; }
+  .tile .t { font-size: 8.4pt; margin-top: 2mm; line-height: 1.35; }
+  .tile .c { font-size: 7.8pt; color: var(--muted); margin-top: 1.3mm; }
+  .toc { columns: 2; column-gap: 10mm; font-size: 9pt; margin-top: 2mm; }
+  .toc div { display: flex; justify-content: space-between; border-bottom: 1px dotted #BFC5BC; padding: .9mm 0; break-inside: avoid; }
+
+  /* Générations de modèles */
+  .gens { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 3mm 0 4mm; }
+  .gen { border: 1px solid var(--line); border-top: 1.4mm solid; border-radius: 2mm; padding: 3mm 3.5mm; font-size: 8.8pt; line-height: 1.42; break-inside: avoid; }
+  .gen .when { font-size: 7.6pt; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+  .gen h4 { margin: .8mm 0 1.8mm; font-size: 11pt; }
+  .gen .score { font-size: 22pt; font-weight: 700; line-height: 1; margin-top: 2.5mm; font-variant-numeric: tabular-nums; }
+  .gen .score small { font-size: 8.5pt; font-weight: 400; color: var(--muted); }
+  .gen p { margin-bottom: 1.6mm; }
+
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; margin: 2mm 0 3mm; }
+  .kv div { background: var(--sage-l); border-radius: 2mm; padding: 2.6mm 3mm; font-size: 8.4pt; line-height: 1.35; }
+  .kv.kv4 { grid-template-columns: repeat(4, 1fr); }
+  .kv b { display: block; font-size: 15pt; line-height: 1.1; margin-bottom: .8mm; font-variant-numeric: tabular-nums; }
+  dl.gloss { display: grid; grid-template-columns: 34mm 1fr; gap: 1.2mm 4mm; font-size: 8.7pt; margin: 1mm 0 3mm; }
+  dl.gloss dt { font-weight: 600; }
+  dl.gloss dd { margin: 0; color: #33383F; }
+  .refs { font-size: 8.2pt; color: var(--muted); line-height: 1.45; }
+  .refs p { margin-bottom: 1.2mm; }
+</style>
+</head>
+<body>
+
+<!-- ============================== COVER ============================== -->
+<section class="cover">
+  <div class="band"></div>
+  <div class="art"><img src="fig_cover.svg" alt=""></div>
+  <div class="top">
+    <div class="kicker">Project report · Predictive maintenance</div>
+    <h1>How many flights<br>are left?</h1>
+    <p class="sub">Predicting when aircraft engines will fail from their sensor readings, using NASA’s C-MAPSS engine data.</p>
+  </div>
+  <div class="bottom">
+    <div class="nums">
+      <div class="k"><span class="v" style="color:var(--base)">21.7</span><span class="l">Baseline</span></div>
+      <span class="arrow">→</span>
+      <div class="k"><span class="v" style="color:var(--v1)">19.3</span><span class="l">Version 1</span></div>
+      <span class="arrow">→</span>
+      <div class="k"><span class="v" style="color:var(--final)">17.9</span><span class="l">Final model</span></div>
+      <span class="unit">flights of typical error on 707 engines never seen before</span>
+    </div>
+    <div class="authors">
+      <div>Thibault Tripier de Laubrière</div><div>Adam Verley</div>
+      <div>Alexandre Louis</div><div>Jules Gillet</div>
+    </div>
+    <p class="meta">2 December 2026 · Non-technical report</p>
+  </div>
+</section>
+
+<!-- ============================== SUMMARY ============================== -->
+<section class="page">
+  <h2>At a glance</h2>
+  <p class="lead">Aircraft engines are serviced on fixed schedules or when a warning appears. Servicing too early throws away parts that still had life in them. Servicing too late risks a breakdown, a grounded aircraft and, in the worst case, a safety incident. <strong>Predictive maintenance</strong> aims to service each engine when it actually needs it, which comes down to one question: <strong>how many flights does this engine have left before it fails?</strong></p>
+  <p>We built a system that answers this question from an engine’s sensor readings. We used C-MAPSS, a public dataset from NASA: 1,416 simulated jet engines in four fleets. 709 engines are followed until they fail, to learn from; 707 are stopped before failure, to test on, with the true answers kept aside until the very end.</p>
+
+  <div class="tiles">
+    <div class="tile"><div class="v">17.9 <small>flights</small></div><div class="t">typical error on 707 engines the system had never seen</div><div class="c">baseline 21.7 · −17%</div></div>
+    <div class="tile"><div class="v">−33%</div><div class="t">safety penalty: late predictions, the dangerous ones, cost a third less</div><div class="c">8,897 → 5,998 points</div></div>
+    <div class="tile"><div class="v">149<small> / 157</small></div><div class="t">engines close to failure flagged in time, with no false alarm</div><div class="c">baseline 142</div></div>
+    <div class="tile"><div class="v">4<small> / 4</small></div><div class="t">fleets where the final model beats the baseline</div><div class="c">largest gains: 6 flight conditions</div></div>
+  </div>
+
+  <h3>What made the difference</h3>
+  <ol class="ideas">
+    <li><strong>Look further back.</strong> Reading the last 120 flights instead of 30 gives the system a much clearer view of slow wear. This was the largest single gain.</li>
+    <li><strong>Compare each engine with itself.</strong> Engines leave the factory slightly different. Measuring how far each sensor has moved since the engine’s own first flights separates real wear from these differences.</li>
+    <li><strong>Ask two different experts, then average.</strong> A neural network and a decision-tree model make different mistakes. The average of their two answers is better than either one alone.</li>
+  </ol>
+
+  <h3>What it does not solve yet</h3>
+  <p>The data comes from a simulator, not from real engines. The system is very precise close to failure (2.5 flights of average error when fewer than 25 flights are left) but remains uncertain for engines that are still perfectly healthy, because their wear is not visible yet. It also struggles to tell which type of failure is coming.</p>
+
+  <h3>Contents</h3>
+  <div class="toc">
+    <div><span>1 · The problem</span><span>3</span></div>
+    <div><span>2 · The data</span><span>4</span></div>
+    <div><span>3 · What the data tells us</span><span>5</span></div>
+    <div><span>4 · How the system works</span><span>6</span></div>
+    <div><span>5 · Three generations of models</span><span>7</span></div>
+    <div><span>6 · Results</span><span>8</span></div>
+    <div><span>7 · What it means in practice</span><span>9</span></div>
+    <div><span>8 · Limits, next steps, glossary</span><span>10</span></div>
+  </div>
+</section>
+
+<!-- ============================== 1. PROBLEM ============================== -->
+<section class="page">
+  <h2><span class="n">1</span>The problem</h2>
+  <h3>Maintenance at the right moment</h3>
+  <p>An engine wears out gradually. Its sensors (temperatures, pressures, rotation speeds) drift slowly as parts degrade, until one day it can no longer operate safely. If we could read that drift reliably, each engine could be serviced shortly before it needs it: no wasted parts, no unexpected breakdown, and aircraft that stay in service longer.</p>
+  <p>The quantity we predict is called the <strong>remaining useful life</strong> (RUL): the number of flights between today and the failure. In the dataset, one operating cycle is one flight, so this report counts everything in flights.</p>
+
+  <figure>
+    <svg viewBox="0 0 680 168" role="img" aria-label="Timeline of an engine: known sensor history up to today, then the unknown future up to failure. The remaining useful life is the distance between today and the failure.">
+      <rect x="20" y="18" width="420" height="96" rx="6" fill="#EEF3EC"/>
+      <path d="M30 78 L60 81 L80 74 L100 79 L120 76 L140 80 L160 73 L180 78 L200 75 L220 79 L240 72 L260 76 L280 71 L300 74 L320 68 L340 70 L360 63 L380 64 L400 57 L420 55 L440 50" fill="none" stroke="#1F2328" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      <path d="M440 50 C 500 44, 560 34, 628 20" fill="none" stroke="#1F2328" stroke-width="2" stroke-dasharray="5 5" opacity=".45"/>
+      <line x1="440" y1="10" x2="440" y2="124" stroke="#1F2328" stroke-width="1.5"/>
+      <circle cx="636" cy="18" r="8" fill="#B42318"/>
+      <text x="30" y="36" font-size="12" font-weight="600" fill="#3F5E46">What the system sees</text>
+      <text x="30" y="52" font-size="11" fill="#5A616B">the sensor history of this engine, flight by flight</text>
+      <text x="446" y="118" font-size="11.5" font-weight="600" fill="#1F2328">today</text>
+      <text x="636" y="42" font-size="11.5" font-weight="600" fill="#B42318" text-anchor="middle">failure</text>
+      <text x="500" y="74" font-size="11" fill="#5A616B">the future: never seen</text>
+      <line x1="446" y1="142" x2="628" y2="142" stroke="#6A3BD6" stroke-width="3"/>
+      <path d="M628 142 l-9 -5 v10 z" fill="#6A3BD6"/>
+      <path d="M446 142 l9 -5 v10 z" fill="#6A3BD6"/>
+      <text x="537" y="162" font-size="12" font-weight="600" fill="#6A3BD6" text-anchor="middle">flights left = what we predict</text>
+      <text x="230" y="146" font-size="11" fill="#5A616B" text-anchor="middle">first flight  ……………………………………………………  today</text>
+    </svg>
+    <figcaption><b>Figure 1.</b> The system sees an engine’s sensor history up to today. It must predict the length of the purple arrow: the number of flights left before failure.</figcaption>
+  </figure>
+
+  <h3>How a prediction is judged</h3>
+  <div class="split">
+    <div>
+      <p>We use two complementary measures. For both, <strong>lower is better</strong>.</p>
+      <p><strong>Typical error, in flights.</strong> How far a prediction usually lands from the truth. Technically, it is the root-mean-square error: an average in which large misses count more than small ones.</p>
+      <p><strong>Safety penalty, in points.</strong> The official score of NASA’s 2008 prediction challenge (PHM08). Each engine adds a penalty that grows very fast with the error, and faster still when the prediction is <em>late</em>, because a late prediction means the engine could fail before it is serviced.</p>
+      <div class="callout"><p>Being 40 flights late costs <strong>2.6 times</strong> more than being 40 flights early.</p></div>
+    </div>
+    <figure style="margin:0">
+      <img src="fig_penalty.svg" alt="Penalty curve: 21 points for 40 flights early, 54 points for 40 flights late.">
+      <figcaption><b>Figure 2.</b> Penalty for one engine, by prediction error. The shaded side (late) rises faster.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ============================== 2. DATA ============================== -->
+<section class="page">
+  <h2><span class="n">2</span>The data</h2>
+  <p><strong>C-MAPSS</strong> (Commercial Modular Aero-Propulsion System Simulation) is NASA’s computer model of a large commercial jet engine, in the 90,000-pound thrust class. NASA used it to create <em>run-to-failure</em> histories: each simulated engine starts healthy, with small manufacturing differences and a little initial wear, then degrades flight after flight until it fails. Sensor noise is added to make the data realistic. Since 2008, these datasets have been a standard benchmark in research on failure prediction.</p>
+
+  <h3>Four fleets</h3>
+  <table>
+    <tr><th>Fleet</th><th>Flight conditions</th><th>Failure types</th><th class="r">Engines to learn from</th><th class="r">Engines to test on</th></tr>
+    <tr><td><strong>FD001</strong></td><td>1 (sea level)</td><td>1 · high-pressure compressor</td><td class="r">100</td><td class="r">100</td></tr>
+    <tr><td><strong>FD002</strong></td><td>6 (sea level to 42,000 ft)</td><td>1 · high-pressure compressor</td><td class="r">260</td><td class="r">259</td></tr>
+    <tr><td><strong>FD003</strong></td><td>1 (sea level)</td><td>2 · compressor or fan</td><td class="r">100</td><td class="r">100</td></tr>
+    <tr><td><strong>FD004</strong></td><td>6 (sea level to 42,000 ft)</td><td>2 · compressor or fan</td><td class="r">249</td><td class="r">248</td></tr>
+    <tr class="total"><td>Total</td><td></td><td></td><td class="r">709</td><td class="r">707</td></tr>
+  </table>
+
+  <div class="two">
+    <div>
+      <h3 style="margin-top:1mm">What is recorded</h3>
+      <p>For every flight: <strong>3 settings</strong> describing the flight condition (altitude, speed, engine power) and <strong>21 sensor readings</strong>: temperatures, pressures, fan and core speeds, fuel flow, cooling air. Four sensors never change within a given flight condition and carry no information, so we kept <strong>17</strong>.</p>
+    </div>
+    <div>
+      <h3 style="margin-top:1mm">How it is organised</h3>
+      <p>Engines to learn from are recorded from their first flight to failure; they lived between <strong>128 and 543 flights</strong>. Test engines are stopped at a random point before failure. Their true number of flights left sits in a separate answer file, which we only opened to score our final predictions.</p>
+    </div>
+  </div>
+  <p>All four fleets are used together, and the system is <strong>never told which fleet</strong> an engine comes from: it has to cope with the different flight conditions and failure types on its own.</p>
+
+  <figure>
+    <img src="fig_wear.svg" alt="One sensor of ten engines aligned on their failure: flat and noisy for most of their life, rising in the last hundred flights.">
+    <figcaption><b>Figure 3.</b> One sensor (a pressure inside the engine core) for ten engines of fleet FD001, aligned on their failure. Each line is one engine, smoothed over a few flights. The shaded zone is the last 100 flights.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== 3. INSIGHTS ============================== -->
+<section class="page">
+  <h2><span class="n">3</span>What the data tells us</h2>
+  <p>Before building anything, we studied the data. Four observations shaped the whole system.</p>
+
+  <h3>1 · Wear shows up late</h3>
+  <p>For most of an engine’s life its sensors are flat and noisy; the trend only emerges in the last hundred flights or so (Figure 3). For a very healthy engine, large errors are therefore unavoidable; maintenance decisions, however, are made close to failure.</p>
+
+  <h3>2 · Flight conditions hide wear</h3>
+  <p>In fleets FD002 and FD004, engines fly in six conditions, from sea level to 42,000 feet. A temperature at cruise altitude cannot be compared with one on the runway. We therefore compare each reading only with readings taken in the same condition. The slow drift then becomes visible (Figure 4).</p>
+  <figure>
+    <img src="fig_conditions.svg" alt="Top: raw sensor jumping between flight conditions. Bottom: the same sensor after comparison within its flight condition, showing a slow upward drift.">
+    <figcaption><b>Figure 4.</b> One temperature sensor of one FD002 engine over its whole life, before and after comparison within each flight condition.</figcaption>
+  </figure>
+
+  <h3>3 · Each engine starts at its own level</h3>
+  <p>Because of manufacturing differences, two new engines do not give the same readings: a “high” reading may be normal for that engine. Subtracting each engine’s own average over its first 20 flights makes the curves start together, leaving only wear (Figure 5). <strong>This idea is behind the final improvement.</strong></p>
+  <figure>
+    <img src="fig_offset.svg" alt="Left: four engines starting at different levels. Right: the same engines after subtracting their own start, all beginning at zero.">
+    <figcaption><b>Figure 5.</b> Four engines of fleet FD001. Left: raw readings, with a green dot at each engine’s starting level. Right: the same readings measured from each engine’s own start.</figcaption>
+  </figure>
+
+  <h3>4 · Fleets fail in different ways</h3>
+  <p>In FD003 and FD004, some engines fail through the fan, and some sensors then move the other way. A sensor that looks useless when fleets are mixed can matter for one fleet, so we kept them all.</p>
+</section>
+
+<!-- ============================== 4. SYSTEM ============================== -->
+<section class="page">
+  <h2><span class="n">4</span>How the system works</h2>
+  <figure style="margin-top:1mm">
+    <svg viewBox="0 0 680 200" role="img" aria-label="Pipeline: sensor readings, compared within each flight condition, last 120 flights plus offset from the engine's own start, then two models (neural network and decision trees) whose answers are averaged into a number of flights left.">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#7A817A"/></marker></defs>
+      <g font-size="11" fill="#1F2328">
+        <rect x="1" y="60" width="128" height="80" rx="8" fill="#EEF3EC" stroke="#C9D5C5"/>
+        <text x="65" y="87" text-anchor="middle" font-weight="600" font-size="12">Sensor readings</text>
+        <text x="65" y="105" text-anchor="middle" fill="#5A616B" font-size="10.5">every flight</text>
+        <text x="65" y="120" text-anchor="middle" fill="#5A616B" font-size="10.5">17 sensors + 3 settings</text>
+
+        <rect x="147" y="60" width="122" height="80" rx="8" fill="#EEF3EC" stroke="#C9D5C5"/>
+        <text x="208" y="87" text-anchor="middle" font-weight="600" font-size="12">Like with like</text>
+        <text x="208" y="105" text-anchor="middle" fill="#5A616B" font-size="10.5">compared within</text>
+        <text x="208" y="120" text-anchor="middle" fill="#5A616B" font-size="10.5">its flight condition</text>
+
+        <rect x="287" y="60" width="132" height="80" rx="8" fill="#EEF3EC" stroke="#C9D5C5"/>
+        <text x="353" y="87" text-anchor="middle" font-weight="600" font-size="12">Recent history</text>
+        <text x="353" y="105" text-anchor="middle" fill="#5A616B" font-size="10.5">last 120 flights</text>
+        <text x="353" y="120" text-anchor="middle" fill="#5A616B" font-size="10.5">+ offset from own start</text>
+
+        <rect x="443" y="14" width="120" height="62" rx="8" fill="#fff" stroke="#6A3BD6" stroke-width="1.5"/>
+        <text x="503" y="40" text-anchor="middle" font-weight="600" font-size="12">Neural network</text>
+        <text x="503" y="58" text-anchor="middle" fill="#5A616B" font-size="10.5">reads flight by flight</text>
+
+        <rect x="443" y="124" width="120" height="62" rx="8" fill="#fff" stroke="#6A3BD6" stroke-width="1.5"/>
+        <text x="503" y="150" text-anchor="middle" font-weight="600" font-size="12">Decision trees</text>
+        <text x="503" y="168" text-anchor="middle" fill="#5A616B" font-size="10.5">read summaries</text>
+
+        <circle cx="598" cy="100" r="26" fill="#6A3BD6"/>
+        <text x="598" y="104" text-anchor="middle" font-weight="700" fill="#fff" font-size="10">average</text>
+        <text x="652" y="94" text-anchor="middle" font-weight="700" font-size="20" fill="#6A3BD6">42</text>
+        <text x="652" y="112" text-anchor="middle" fill="#5A616B" font-size="9.5">flights left</text>
+      </g>
+      <g stroke="#7A817A" stroke-width="1.6" fill="none" marker-end="url(#ar)">
+        <path d="M129 100 H143"/><path d="M269 100 H283"/>
+        <path d="M419 92 C 431 92, 429 45, 439 45"/><path d="M419 108 C 431 108, 429 155, 439 155"/>
+        <path d="M563 45 C 576 45, 574 72, 579 79"/><path d="M563 155 C 576 155, 574 128, 579 121"/>
+      </g>
+    </svg>
+    <figcaption><b>Figure 6.</b> From sensor readings to a number of flights left (“42” is only an example output).</figcaption>
+  </figure>
+
+  <ul class="plain">
+    <li><strong>Like with like.</strong> Each reading is rescaled using the usual average and spread of that sensor in the same flight condition (observation 2).</li>
+    <li><strong>Recent history.</strong> The system looks at the engine’s last 120 flights. When an engine has flown fewer, its first flight is repeated to fill the gap. For each sensor it also receives the offset from the engine’s own first 20 flights (observation 3).</li>
+    <li><strong>Two models.</strong> A <em>neural network</em> reads the history flight by flight and learns which patterns announce failure. A <em>decision-tree model</em> reads simple summaries (averages, trends, extremes) over the last 10, 30, 60 and 120 flights. Their answers are averaged.</li>
+    <li><strong>Learning.</strong> From the 709 engines, we cut about 140,000 snapshots: “the history up to flight N”, with the known answer “flights left after flight N”. The models learn from these examples.</li>
+  </ul>
+
+  <h3>Testing fairly</h3>
+  <p>A model checked on the data it learned from always looks better than it really is. We followed four rules.</p>
+  <figure>
+    <svg viewBox="0 0 680 96" role="img" aria-label="709 engines to learn from, split into five groups: each round learns on four groups and checks on the fifth. 707 test engines are locked until the end.">
+      <g font-size="11" fill="#1F2328">
+        <text x="0" y="14" font-weight="600" font-size="11.5">709 engines to learn from</text>
+        <text x="0" y="30" fill="#5A616B">5 rounds: learn on 4 groups, check on the 5th</text>
+        <rect x="0" y="40" width="80" height="22" rx="4" fill="#D6E1D2"/><rect x="84" y="40" width="80" height="22" rx="4" fill="#D6E1D2"/>
+        <rect x="168" y="40" width="80" height="22" rx="4" fill="#D6E1D2"/><rect x="252" y="40" width="80" height="22" rx="4" fill="#D6E1D2"/>
+        <rect x="336" y="40" width="80" height="22" rx="4" fill="#fff" stroke="#5E7F64" stroke-width="1.5" stroke-dasharray="4 3"/>
+        <text x="166" y="80" text-anchor="middle" fill="#5A616B">learn</text>
+        <text x="376" y="80" text-anchor="middle" fill="#3F5E46" font-weight="600">check</text>
+        <text x="460" y="14" font-weight="600" font-size="11.5">707 test engines</text>
+        <text x="460" y="30" fill="#5A616B">locked, opened once at the very end</text>
+        <rect x="460" y="40" width="216" height="22" rx="4" fill="#E9E5F7" stroke="#6A3BD6" stroke-width="1.2"/>
+        <rect x="562" y="45" width="12" height="10" rx="1.5" fill="#6A3BD6"/><path d="M564.5 45 v-3 a3.5 3.5 0 0 1 7 0 v3" fill="none" stroke="#6A3BD6" stroke-width="1.6"/>
+      </g>
+    </svg>
+    <figcaption><b>Figure 7.</b> How choices were made (left) and how the final score was obtained (right).</figcaption>
+  </figure>
+  <ul class="plain">
+    <li><strong>Split by engine, never by flight:</strong> all flights of an engine are either in the learning groups or in the checking group.</li>
+    <li><strong>Five rounds:</strong> a change is kept only if it helps on average and in at least 4 rounds out of 5.</li>
+    <li><strong>Each engine counts the same</strong> when checking, as in the test, where each engine gets exactly one prediction.</li>
+    <li><strong>The test engines are used once</strong>, at the end, to score the model already chosen.</li>
+  </ul>
+</section>
+
+<!-- ============================== 5. GENERATIONS ============================== -->
+<section class="page">
+  <h2><span class="n">5</span>Three generations of models</h2>
+  <p>The project went through three versions. Each was scored on the same 707 test engines.</p>
+  <div class="gens">
+    <div class="gen" style="border-top-color:var(--base)">
+      <div class="when">Starting point</div>
+      <h4>Baseline</h4>
+      <p>A <strong>decision-tree model</strong> (gradient boosting: hundreds of small decision trees, each correcting the previous ones), fed with simple summaries of the last 30 flights.</p>
+      <p class="muted">Fast, robust, easy to train. The score to beat.</p>
+      <div class="score" style="color:var(--base)">21.7 <small>flights</small></div>
+    </div>
+    <div class="gen" style="border-top-color:var(--v1)">
+      <div class="when">Version 1 · 1 December</div>
+      <h4>Neural network</h4>
+      <p>A small <strong>neural network</strong> (about 11,000 adjustable numbers) that reads the last 120 flights one by one: a first layer spots short patterns, a second follows how they evolve.</p>
+      <p class="muted">Its settings were tuned by an automatic “evolutionary” search: 295 trainings, about 1.5 hours on one gaming graphics card.</p>
+      <div class="score" style="color:var(--v1)">19.3 <small>flights</small></div>
+    </div>
+    <div class="gen" style="border-top-color:var(--final)">
+      <div class="when">Final model · 2 December</div>
+      <h4>Network + trees</h4>
+      <p>The network, now also given each sensor’s <strong>offset from the engine’s own start</strong>, averaged with an enriched decision-tree model that looks at the last 10, 30, 60 and 120 flights.</p>
+      <p class="muted">Chosen after more than 200 additional checking runs.</p>
+      <div class="score" style="color:var(--final)">17.9 <small>flights</small></div>
+    </div>
+  </div>
+
+  <h3>What we learned along the way</h3>
+  <p><strong>A longer memory mattered more than a cleverer model.</strong> Letting the network see 120 flights instead of 30 reduced its error in our checks from 23.0 to 19.8 flights. No change of network design came close. Later, when we gave the decision-tree model the same longer view (10, 30, 60 and 120 flights), it gained about 3 flights as well: much of version 1’s advantage came from the longer history rather than from being a neural network.</p>
+  <p><strong>Version 1 had a puzzling weakness.</strong> It beat the baseline overall but lost on fleets FD001 and FD003. Investigating, we found that the FD001 and FD003 test sets contain <em>no engine with more than 145 flights left</em>, whereas our checks included very healthy engines with up to 195. The network’s advantage came precisely from these healthy engines. Between 6 and 145 flights left, the network and the baseline were tied on these two fleets.</p>
+  <p><strong>We found and fixed a bug.</strong> The final training of version 1 slowed its learning down far sooner than in the checks (after 3 learning passes instead of 20), so the tested models were not the ones we had validated. Once fixed, version 1 scores 19.1 instead of 19.3. We report 19.3, the result actually obtained on 1 December.</p>
+  <p><strong>Two different models are better than one.</strong> The network and the decision trees make different mistakes. Averaging them beat the best single model in all five checking rounds, and adding the “offset from own start” to both widened the gap. We kept the simplest mix: the two models with equal weight. More elaborate mixes scored within 0.15 flights of it, which is within the noise.</p>
+
+  <div class="callout"><p>Over the two days, about 500 training runs were made on a single desktop computer. Every decision was taken on the checking rounds. The test engines were opened only to score each version once.</p></div>
+</section>
+
+<!-- ============================== 6. RESULTS ============================== -->
+<section class="page">
+  <h2><span class="n">6</span>Results</h2>
+  <p>All three models were scored on the same 707 test engines, which none of them had seen during learning.</p>
+  <figure>
+    <img src="fig_overall.svg" alt="Typical error: baseline 21.7, version 1 19.3, final 17.9 flights. Safety penalty: 8,897, 8,816 and 5,998 points.">
+    <figcaption><b>Figure 8.</b> Overall results on the 707 test engines. Lower is better on both measures.</figcaption>
+  </figure>
+  <div class="kv">
+    <div><b style="color:var(--final)">−17%</b>typical error compared with the baseline (21.7 → 17.9 flights), and −7% compared with version 1</div>
+    <div><b style="color:var(--final)">−33%</b>safety penalty compared with the baseline. Version 1 had barely improved it (−1%)</div>
+    <div><b style="color:var(--final)">+0.7</b>flights of average bias: the final model is, on average, neither optimistic nor pessimistic</div>
+  </div>
+
+  <h3>Fleet by fleet</h3>
+  <figure>
+    <img src="fig_fleets.svg" alt="Typical error per fleet for the three models; the final model is lowest on every fleet.">
+    <figcaption><b>Figure 9.</b> Typical error per fleet. Version 1 was worse than the baseline on FD001 and FD003. The final model is the best on all four.</figcaption>
+  </figure>
+  <table>
+    <tr><th>Typical error (flights)</th><th class="r">FD001</th><th class="r">FD002</th><th class="r">FD003</th><th class="r">FD004</th><th class="r">All</th><th class="r">Safety penalty</th></tr>
+    <tr><td><span class="sw" style="background:var(--base)"></span>Baseline</td><td class="r">15.9</td><td class="r">23.7</td><td class="r">16.6</td><td class="r">23.2</td><td class="r">21.7</td><td class="r">8,897</td></tr>
+    <tr><td><span class="sw" style="background:var(--v1)"></span>Version 1 (1 December)</td><td class="r">17.5</td><td class="r">19.9</td><td class="r">18.8</td><td class="r">19.6</td><td class="r">19.3</td><td class="r">8,816</td></tr>
+    <tr class="total"><td><span class="sw" style="background:var(--final)"></span>Final model (2 December)</td><td class="r">14.3</td><td class="r">19.1</td><td class="r">15.9</td><td class="r">18.6</td><td class="r">17.9</td><td class="r">5,998</td></tr>
+  </table>
+  <p>The largest gains are on the two fleets with six flight conditions (FD002 and FD004: about 4.5 flights each), where comparing like with like matters most. On the simpler fleets, the gain is smaller (FD001: 1.6 flights; FD003: 0.7), but the final model is the first to beat the baseline there.</p>
+</section>
+
+<!-- ============================== 7. PRACTICE ============================== -->
+<section class="page">
+  <h2><span class="n">7</span>What it means in practice</h2>
+  <p>The error depends heavily on how close the engine is to failure. Figure 10 splits the 707 test engines by their real number of flights left, from healthy (left) to about to fail (right).</p>
+  <figure>
+    <img src="fig_bylife.svg" alt="Average error by real flights left. Healthy engines: baseline 37.7, final 26.8. Close to failure: baseline 4.2, final 2.5.">
+    <figcaption><b>Figure 10.</b> Average error (in flights) for each range of real flights left. The final model is better in 7 of the 8 ranges; the exception is 106 to 125 flights left (17.4 against 15.2).</figcaption>
+  </figure>
+  <table class="compact">
+    <tr><th>Real flights left</th><th class="r">146–195</th><th class="r">126–145</th><th class="r">106–125</th><th class="r">86–105</th><th class="r">66–85</th><th class="r">46–65</th><th class="r">26–45</th><th class="r">6–25</th></tr>
+    <tr><td>Engines</td><td class="r">86</td><td class="r">64</td><td class="r">90</td><td class="r">103</td><td class="r">83</td><td class="r">69</td><td class="r">69</td><td class="r">143</td></tr>
+    <tr><td><span class="sw" style="background:var(--base)"></span>Baseline</td><td class="r">37.7</td><td class="r">15.2</td><td class="r">15.2</td><td class="r">17.6</td><td class="r">19.4</td><td class="r">12.0</td><td class="r">6.8</td><td class="r">4.2</td></tr>
+    <tr class="total"><td><span class="sw" style="background:var(--final)"></span>Final model</td><td class="r">26.8</td><td class="r">12.1</td><td class="r">17.4</td><td class="r">15.7</td><td class="r">14.3</td><td class="r">8.1</td><td class="r">4.1</td><td class="r">2.5</td></tr>
+  </table>
+  <p>Close to failure, where maintenance is decided, the final model is off by only <strong>2.5 flights</strong> on average (baseline: 4.2). For healthy engines the error remains large (27 flights) because wear is not visible yet. Across all 707 engines, the average error falls from 15.4 to 12.2 flights and the median from 10.8 to 7.1.</p>
+
+  <h3>Spotting engines about to fail</h3>
+  <p>157 test engines have fewer than 30 flights left: the ones an airline must catch. Each dot is one of them; filled means the system predicted under 30 flights, so the engine was flagged in time.</p>
+  <figure>
+    <img src="fig_urgent.svg" alt="Baseline: 142 of 157 urgent engines flagged in time. Final model: 149 of 157.">
+    <figcaption><b>Figure 11.</b> The 157 engines with fewer than 30 flights left. Filled: flagged in time. Empty: missed.</figcaption>
+  </figure>
+  <div class="kv kv4">
+    <div><b style="color:var(--final)">149 / 157</b>flagged under 30 flights<br><span class="muted">baseline 142</span></div>
+    <div><b style="color:var(--final)">157 / 157</b>flagged under 45 flights: a safety margin catches them all<br><span class="muted">baseline 155</span></div>
+    <div><b style="color:var(--final)">0</b>false alarms (over 60 flights left, flagged under 30)<br><span class="muted">baseline 0</span></div>
+    <div><b style="color:var(--final)">+17</b>flights: worst over-estimate on an urgent engine<br><span class="muted">baseline +32</span></div>
+  </div>
+  <p class="muted" style="font-size:8.3pt">We did not measure how many healthy engines a 45-flight rule would also flag.</p>
+</section>
+
+<!-- ============================== 8. LIMITS ============================== -->
+<section class="page">
+  <h2><span class="n">8</span>Limits, next steps, glossary</h2>
+  <h3>What we tried that did not help</h3>
+  <ul class="plain">
+    <li><strong>Telling the system which fleet an engine comes from:</strong> worse in all five checking rounds.</li>
+    <li><strong>Other neural network designs</strong> (several popular families, and larger networks): none beat the small one. Larger networks tend to memorise the training engines instead of learning general patterns.</li>
+    <li><strong>Learning tweaks</strong> (randomly shortening the history, punishing late predictions harder during learning, other ways of measuring errors): no reliable gain.</li>
+  </ul>
+
+  <h3>Limits</h3>
+  <ul class="plain">
+    <li><strong>Simulated engines.</strong> The data comes from a simulator in which wear is smooth and affects one or two components. Real engines are messier; these scores would not carry over as they are.</li>
+    <li><strong>Failure type.</strong> The system also tries to guess the type of failure (compressor only, or compressor or fan). It is right about 72% of the time, and under 50% on the two fleets with two failure types. The dataset only says which fleet can fail which way, not what happened to each engine.</li>
+    <li><strong>Healthy engines.</strong> Far from failure, errors remain large (about 27 flights), because there is little wear to see.</li>
+    <li><strong>A slightly less blind test.</strong> The test results of version 1 were looked at to understand its weakness before the final model was built, and about 70 variants were compared on the same checking rounds. The final 17.9 may therefore be slightly flattering. The chosen mix did win all five checking rounds before the test confirmed it.</li>
+  </ul>
+
+  <h3>Next steps</h3>
+  <ul class="plain">
+    <li>Test the approach on <strong>real fleet data</strong>.</li>
+    <li>Give a <strong>range</strong> rather than a single number (for example “20 to 35 flights”), so that planners can see how certain the system is.</li>
+    <li>Obtain <strong>failure-type labels for each engine</strong>, to diagnose what is going wrong and not only when.</li>
+    <li>Explore other ways for each engine to be compared with its own past.</li>
+  </ul>
+
+  <h3>Glossary</h3>
+  <dl class="gloss">
+    <dt>Flight (cycle)</dt><dd>One operating cycle of the engine in the dataset; the unit of every number in this report.</dd>
+    <dt>Remaining useful life</dt><dd>The number of flights left before the engine fails (RUL).</dd>
+    <dt>Typical error</dt><dd>Root-mean-square error: an average error in which large misses count more.</dd>
+    <dt>Safety penalty</dt><dd>The PHM08 challenge score: grows quickly with the error, faster for late predictions.</dd>
+    <dt>Neural network</dt><dd>A model made of layers of simple calculations, whose thousands of numbers are adjusted from examples.</dd>
+    <dt>Decision trees</dt><dd>A model that asks a chain of yes/no questions about the data; gradient boosting adds hundreds of small trees, each fixing the errors of the previous ones.</dd>
+    <dt>Checking rounds</dt><dd>Engines held back from learning to compare options fairly (cross-validation).</dd>
+    <dt>Test engines</dt><dd>707 engines kept apart, with hidden answers, used only to score the final choice.</dd>
+  </dl>
+
+  <h3>Sources</h3>
+  <div class="refs">
+    <p>A. Saxena, K. Goebel, D. Simon, N. Eklund, “Damage Propagation Modeling for Aircraft Engine Run-to-Failure Simulation”, International Conference on Prognostics and Health Management (PHM08), Denver, 2008.</p>
+    <p>NASA, C-MAPSS jet engine simulated data, data.nasa.gov/dataset/cmapss-jet-engine-simulated-data.</p>
+    <p>Project code, figures and detailed technical notes: github.com/thibault-dlb/c-mapss.</p>
+  </div>
+</section>
+
+</body>
+</html>

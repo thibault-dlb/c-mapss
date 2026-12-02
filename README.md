@@ -94,6 +94,7 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `docs/amelioration.md`, `scripts/campaign.py` | Campagne d'amélioration : protocole, pistes essayées, résultats ; banc d'essai |
 | `scripts/dashboard.py`, `viz/dashboard/` | Tableau de bord des essais (anglais) |
 | `scripts/graphe_erreur.py`, `reports/figures/erreur_selon_vols_restants.png` | Erreur moyenne selon les vols restants |
+| `reports/C-MAPSS_report.pdf` | **Rapport non technique en anglais** (10 pages) ; source `reports/report/report.html`, figures et PDF refaits par `scripts/report_pdf.py` (impression avec Microsoft Edge) |
 | `tests/` | Tests `pytest` (ceux du GPU sont ignorés sans CUDA) |
 | `docs/plan.md` | Plan du projet et décisions en suspens |
 | `docs/journal.md` | Journal chronologique des actions réalisées |
