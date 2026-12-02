@@ -6,3 +6,4 @@ reports/videos/
 .pytest_cache/
 viz/entrainement/runs/
 viz/entrainement/demo/
+catboost_info/
