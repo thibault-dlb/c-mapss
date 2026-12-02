@@ -76,10 +76,10 @@
     if (h.length < 2) return empty("time", head);
     plot("time", head, (W, H) => {
       const L = 32, R = 38, T = 12, B = 22, t0 = h[0].t, t1 = Math.max(h[h.length - 1].t, Date.now() / 1000);
-      const lo = Math.floor(Math.min(...h.map((p) => p.error)) - 0.5), hi = Math.ceil(Math.max(...h.map((p) => p.error), d.tiles.baseline.error) + 0.3);
+      const lo = 0, hi = 5 * Math.ceil((Math.max(...h.map((p) => p.error), d.tiles.baseline.error) + 1) / 5);
       const x = (t) => L + (W - L - R) * (t - t0) / Math.max(1, t1 - t0), y = (v) => T + (H - T - B) * (hi - v) / (hi - lo);
       let g = "";
-      for (let v = lo; v <= hi; v += hi - lo > 5 ? 2 : 1) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+      for (let v = lo; v <= hi; v += 5) g += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
       g += `<line x1="${L}" x2="${W - R}" y1="${y(d.tiles.baseline.error)}" y2="${y(d.tiles.baseline.error)}" stroke="var(--base)" stroke-width="2"/><text x="${W - R}" y="${y(d.tiles.baseline.error) + 15}" text-anchor="end">baseline</text>`;
       let path = `M${x(h[0].t)},${y(h[0].error)}`;
       h.slice(1).forEach((p) => { path += `H${x(p.t)}V${y(p.error)}`; });
@@ -118,9 +118,10 @@
     const box = $("now").querySelector(".plot");
     if (!s.epochs || s.epochs.length < 2) { box.innerHTML = `<svg viewBox="0 0 300 100"><text x="150" y="55" text-anchor="middle">starting…</text></svg>`; return; }
     const W = Math.max(260, box.clientWidth || 360), H = Math.max(80, box.clientHeight || 120), L = 30, R = 38, v = s.epochs;
-    const lo = Math.floor(Math.min(...v)), hi = Math.ceil(Math.max(...v)), x = (i) => L + (W - L - R) * i / 19, y = (e) => 8 + (H - 26) * (hi - e) / Math.max(1, hi - lo);
-    let g = `<line x1="${L}" x2="${W - R}" y1="${y(lo)}" y2="${y(lo)}" stroke="var(--line)"/><line x1="${L}" x2="${W - R}" y1="${y(hi)}" y2="${y(hi)}" stroke="var(--line)"/>` +
-      `<text x="${L - 6}" y="${y(lo) + 4}" text-anchor="end">${lo}</text><text x="${L - 6}" y="${y(hi) + 4}" text-anchor="end">${hi}</text><text x="${(W + L - R) / 2}" y="${H - 2}" text-anchor="middle">error after each pass</text>`;
+    const hi = 5 * Math.ceil((Math.max(...v) + 1) / 5), x = (i) => L + (W - L - R) * i / 19, y = (e) => 22 + (H - 40) * (hi - e) / hi;   // zero at the bottom
+    let g = "";
+    for (let t = 0; t <= hi; t += hi > 30 ? 10 : 5) g += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>`;
+    g += `<text x="${(W + L - R) / 2}" y="${H - 2}" text-anchor="middle">error after each pass</text>`;
     g += `<path d="${v.map((e, i) => `${i ? "L" : "M"}${x(i)},${y(e)}`).join("")}" fill="none" stroke="var(--best)" stroke-width="2.5" stroke-linejoin="round"/>`;
     const n = v.length - 1, m = v.indexOf(Math.min(...v));
     if (m !== n) g += `<circle cx="${x(m)}" cy="${y(v[m])}" r="5" fill="var(--card)" stroke="var(--best)" stroke-width="2.5"/><text class="val" x="${x(m)}" y="${y(v[m]) - 10}" text-anchor="middle">best ${f1(v[m])}</text>`;
