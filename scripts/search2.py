@@ -6,10 +6,8 @@ meilleures sont croisées et modifiées (génération après génération). Repr
 Le tri se fait sur le découpage A seulement ; les finalistes sont confirmés ailleurs (B et C), avec `campaign2.py`.
 """
 import argparse
-import gc
 import hashlib
 import json
-import os
 import sys
 import time
 import traceback
@@ -22,6 +20,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import numpy as np
 
 import campaign2 as c2
+from cmapss import memory
 from cmapss.traj import reference, score, val_rows
 
 SPACES = {
@@ -108,40 +107,6 @@ def ident(family, spec):
     return f"x{family}_{hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:8]}"
 
 
-def memory():
-    """(RAM libre, mémoire privée de ce processus) en Go ; None hors Windows."""
-    if os.name != "nt":
-        return None
-    import ctypes
-    from ctypes import wintypes
-
-    class Status(ctypes.Structure):
-        _fields_ = [("length", wintypes.DWORD), ("load", wintypes.DWORD)] + [(n, ctypes.c_ulonglong) for n in (
-            "total", "free", "total_page", "free_page", "total_virtual", "free_virtual", "extended")]
-
-    class Counters(ctypes.Structure):
-        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in (
-            "peak_ws", "ws", "peak_paged", "paged", "peak_nonpaged", "nonpaged", "pagefile", "peak_pagefile", "private")]
-
-    kernel, psapi = ctypes.WinDLL("kernel32"), ctypes.WinDLL("psapi")
-    kernel.GetCurrentProcess.restype = wintypes.HANDLE
-    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD]
-    status, own = Status(length=ctypes.sizeof(Status)), Counters(cb=ctypes.sizeof(Counters))
-    kernel.GlobalMemoryStatusEx(ctypes.byref(status))
-    psapi.GetProcessMemoryInfo(kernel.GetCurrentProcess(), ctypes.byref(own), own.cb)
-    return status.free / 2 ** 30, own.private / 2 ** 30
-
-
-def release():
-    """Rend la mémoire entre deux variantes et dit où elle en est."""
-    gc.collect()
-    torch = sys.modules.get("torch")
-    if torch is not None and torch.cuda.is_available():
-        torch.cuda.empty_cache()
-    m = memory()
-    return "" if m is None else f" [RAM libre {m[0]:.1f} Go, ce processus {m[1]:.1f} Go]"
-
-
 def evaluate(name, spec, folds, device):
     """RMSE « façon test » moyen sur les plis (entraîne ce qui manque)."""
     values = []
@@ -160,36 +125,51 @@ def evaluate(name, spec, folds, device):
     return float(np.mean(values))
 
 
+def say(text):
+    print(f"{time.strftime('%H:%M')} {text}", flush=True)
+
+
 def search(family, start, minutes, folds, population, elite, device, seed, top):
     space = SPACES[family]
     exps = c2.experiments()
     base = [clone(exps[n]) for n in start]
-    rng = np.random.default_rng(seed)
     store = c2.OUT / "exps" / f"search_{family}.json"
     store.parent.mkdir(parents=True, exist_ok=True)
     known = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     log = c2.OUT / "logs" / f"search_{family}.csv"
     log.parent.mkdir(parents=True, exist_ok=True)
-    scores = {}
+    rng = np.random.default_rng([seed, len(known)])               # à la reprise, d'autres tirages
+    spent = 0.0                                                  # secondes déjà dépensées avant une interruption
+    if log.exists():
+        spent = sum(float(line.split(";")[3]) for line in log.read_text(encoding="utf-8").splitlines() if line)
+    scores, failures, idle = {}, [], []
+    memory.limit_gpu(device)
 
     def run_one(name, spec, origin):
         known[name] = spec
         store.write_text(json.dumps(known, indent=0), encoding="utf-8")
         t0 = time.perf_counter()
         try:
-            r = evaluate(name, spec, folds, device)
+            r, waited = memory.patiently(lambda: evaluate(name, spec, folds, device), log=say)
         except Exception:                                        # réglage impossible (mémoire...) : on passe
             traceback.print_exc()
             print(f"ECHEC {name}", flush=True)
             scores[name] = float("inf")
+            failures.append(name)
+            if len(failures) >= 6:                               # tout échoue : l'état du processus est en cause
+                raise SystemExit("6 échecs de suite : à relancer (reprise automatique)")
             return
+        failures.clear()
+        idle.append(waited)
         scores[name] = r
         best = min(scores.values())
         with log.open("a", encoding="utf-8") as f:
-            f.write(f"{name};{r:.4f};{origin};{time.perf_counter() - t0:.0f};{json.dumps(spec)}\n")
-        print(f"{len(scores):4d} {name} {r:.3f} (meilleur {best:.3f}) {origin}{release()}", flush=True)
+            f.write(f"{name};{r:.4f};{origin};{time.perf_counter() - t0 - waited:.0f};{json.dumps(spec)}\n")
+        print(f"{len(scores):4d} {name} {r:.3f} (meilleur {best:.3f}) {origin}{memory.report()}", flush=True)
 
-    t_end = time.time() + minutes * 60
+    t_end = time.time() + max(0.0, minutes * 60 - spent)
+    if spent:
+        say(f"reprise : {spent / 60:.0f} min déjà faites sur {minutes:.0f}")
     for n, spec in zip(start, base):
         run_one(n, spec, "départ")
     for name, spec in list(known.items()):                       # reprise : les réglages déjà essayés
@@ -197,11 +177,10 @@ def search(family, start, minutes, folds, population, elite, device, seed, top):
             scores[name] = evaluate(name, spec, folds, device)
     allspecs = {**{n: s for n, s in zip(start, base)}, **known}
     tried = {json.dumps(s, sort_keys=True) for s in allspecs.values()}
-    first = len(scores)
-    while time.time() < t_end:
+    while time.time() < t_end + sum(idle):                       # l'attente de mémoire ne compte pas
         ranked = sorted(scores, key=scores.get)[:elite]
         for _ in range(200):
-            if len(scores) - first < population:                 # premières variantes : autour des points de départ
+            if len(scores) - len(base) < population:                 # premières variantes : autour des points de départ
                 parent = base[rng.integers(len(base))]
                 child, origin = mutate(parent, space, rng, int(rng.integers(1, 5))), "autour"
             elif rng.random() < 0.5 and len(ranked) > 1:
@@ -220,8 +199,8 @@ def search(family, start, minutes, folds, population, elite, device, seed, top):
     finalists = sorted(scores, key=scores.get)[:top]
     print(f"\nFinalistes sur les plis {folds} : " + ", ".join(f"{n} {scores[n]:.3f}" for n in finalists), flush=True)
     for n in finalists:                                          # les meilleurs sur les 5 plis
-        r = evaluate(n, allspecs[n], range(5), device)
-        print(f"5 plis : {n} {r:.3f}  {json.dumps(allspecs[n])}{release()}", flush=True)
+        r, _ = memory.patiently(lambda: evaluate(n, allspecs[n], range(5), device), log=say)
+        print(f"5 plis : {n} {r:.3f}  {json.dumps(allspecs[n])}{memory.report()}", flush=True)
     print("TERMINE", flush=True)
 
 

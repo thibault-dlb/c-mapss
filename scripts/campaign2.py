@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT))
 
 import numpy as np
 
+from cmapss import memory
 from cmapss.data import PROCESSED, SUBSETS
 from cmapss.metrics import evaluate
 from cmapss.traj import N_FOLDS, bootstrap_diff, reference, score, table, train_ends, val_rows
@@ -179,12 +180,13 @@ def run(names, splits, folds, seeds, device):
     if all(exps[n]["kind"] == "tab" for n in names):
         todo.sort(key=key)
     print(f"{len(todo)} entraînements à faire", flush=True)
+    memory.limit_gpu(device)
     start, failed = time.time(), set()
     for i, (sp, k, n, sd) in enumerate(todo, 1):
         if n in failed:
             continue
         try:
-            pred, info, _ = fit(exps[n], sp, k, sd, device)
+            (pred, info, _), _ = memory.patiently(lambda: fit(exps[n], sp, k, sd, device))
         except Exception:                                    # un essai qui plante ne doit pas arrêter la file
             traceback.print_exc()
             print(f"ECHEC {n} ({sp}, pli {k})", flush=True)
@@ -201,7 +203,7 @@ def run(names, splits, folds, seeds, device):
         out.with_suffix(".json").write_text(json.dumps(info), encoding="utf-8")
         el = time.time() - start
         print(f"[{i}/{len(todo)}] {sp} {n} pli {k} graine {sd} : RMSE {m['rmse']:.2f} (6-125 : {m['rmse_125']:.2f}, "
-              f"biais {m['bias']:+.1f}), {info['seconds']:.0f} s, reste ~{el / i * (len(todo) - i) / 60:.0f} min", flush=True)
+              f"biais {m['bias']:+.1f}), {info['seconds']:.0f} s, reste ~{el / i * (len(todo) - i) / 60:.0f} min{memory.report()}", flush=True)
     print("TERMINE", flush=True)
 
 
@@ -278,14 +280,18 @@ def final(names, seeds, device):
     exps = experiments()
     dest = OUT / "final"
     dest.mkdir(parents=True, exist_ok=True)
+    memory.limit_gpu(device)
     for n in names:
         for sd in seeds:
             out = dest / f"{n}__s{sd}.npy"
             if out.exists():
                 print(f"{n} graine {sd} : déjà fait", flush=True)
                 continue
-            _, info, other = fit(exps[n], "A", "all", sd, device)
-            pred = other(table(None, "test"))
+            def job():
+                _, info, other = fit(exps[n], "A", "all", sd, device)
+                return info, other(table(None, "test"))
+
+            (info, pred), _ = memory.patiently(job)
             np.save(out, np.asarray(pred, dtype=np.float32))
             out.with_suffix(".json").write_text(json.dumps({**info, "spec": exps[n]}), encoding="utf-8")
             print(f"{n} graine {sd} : prédictions de test enregistrées ({info['seconds']:.0f} s)", flush=True)
