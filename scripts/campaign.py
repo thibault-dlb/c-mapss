@@ -51,6 +51,7 @@ VARIANTS = {
     "lam0": v(lam=0.0), "lam02": v(lam=0.2),
     # régularisation autour de la référence
     "sans_decalage": v(bias_noise=0.0), "decalage02": v(bias_noise=0.2), "decalage08": v(bias_noise=0.8),
+    "decalage12": v(bias_noise=1.2), "decalage16": v(bias_noise=1.6), "decalage24": v(bias_noise=2.4),
     "bruit01": v(input_noise=0.1), "dropout02": v(dropout=0.2),
     # entrées : écart de chaque capteur au début de vie du moteur
     "delta": v(delta=True),
@@ -75,6 +76,9 @@ BASELINES = {
     "baseline": b(), "baseline175": b(cap=175), "baseline_poids": b(alpha=1.0),
     "gb_120": b(context=120, spans=(30, 120)), "gb_multi": b(**LONG), "gb_multi175": b(cap=175, **LONG),
     "gb_multi_delta": b(delta=True, **LONG), "gb_multi_long": b(iters=600, lr=0.04, **LONG),
+    "gb_fin": b(context=120, spans=(5, 10, 20, 30, 45, 60, 90, 120), iters=600, lr=0.04),
+    "gb_multi135": b(cap=135, **LONG), "gb_multi_poids": b(alpha=1.0, **LONG),
+    "gb_delta_long": b(delta=True, iters=600, lr=0.04, **LONG),
 }
 # Plus grande RUL de chaque jeu de test (RUL_FD00x). Information tirée du test : sert uniquement au critère B.
 TEST_MAX = {"FD001": 145, "FD002": 195, "FD003": 145, "FD004": 195}

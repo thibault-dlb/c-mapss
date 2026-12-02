@@ -78,3 +78,20 @@ Essai ponctuel (script hors dépôt), réglage `ref`, 5 plis, 1 graine, validati
 - Correction d'une affirmation précédente : une limite par flotte ne demande pas que le réseau connaisse la flotte. On peut l'appliquer après coup aux prédictions (le fichier de test dit la flotte) ; cela reste une règle tirée des réponses du test.
 
 La décision initiale (pas de flotte en entrée) est conservée.
+
+### 3. Tri (2026-12-02, plis 0 et 1, graine 0)
+
+Objectif de l'utilisateur : finir vers 11 h 30. Le tri complet a donc été arrêté après 2 plis ; seules les pistes proches ou meilleures sont poursuivies sur les 5 plis. RMSE « façon test » (critère A), référence `ref` = 19,36.
+
+| Effet | Variantes (RMSE sur les plis 0 et 1) |
+|---|---|
+| **Décalage aléatoire par fenêtre : levier le plus fort** | sans : 23,06 · 0,2 : 20,68 · 0,4 (`ref`) : 19,36 · **0,8 : 19,10** |
+| Meilleures que `ref` (poursuivies) | `cap150` 19,23 · `retard2` 19,23 · `bruit01` 19,26 · `gru2` 19,26 · `poids1` 19,28 |
+| Proches, sans gain | `poids05` 19,40 · `noyau9` 19,42 · `crop50` 19,43 · `poids15` 19,48 · `grand` 19,52 |
+| Moins bonnes | `mean` 19,61 · `attn` 19,63 · `noyau3` 19,67 · `retard15` 19,68 · `huber03` 19,70 · `crop25` 19,71 · `crop100` 19,73 · `moyen` 19,73 · `tcn` 19,76 · `lam0` 19,80 · `lam02` 19,84 · `lstm` 20,01 · `huber01` 20,22 |
+| Nettement moins bonnes | `cap135` 20,59 · `cap200` 21,08 · `cnn` 21,03 · `dropout02` 22,02 · `transformer` 22,41 · `cap125` 22,55 |
+| Méthode de référence enrichie | baseline 23,43 · stats sur 30 et 120 cycles 21,56 · sur 10, 30, 60, 120 : 20,45 · idem, 600 itérations : 20,25 |
+
+- Raccourcir l'historique au hasard n'apporte rien : cohérent avec la section 1.
+- Aucune autre architecture ne fait nettement mieux que le petit CNN + GRU.
+- La méthode de référence gagne environ 3 cycles en regardant plusieurs longueurs d'historique : une grande partie de l'avance du réseau venait de l'historique long.
