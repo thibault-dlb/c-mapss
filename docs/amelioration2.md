@@ -85,3 +85,17 @@ Lancée pour 100 minutes, arrêtée au bout d'environ 60 par Claude Code, qui a 
 | meilleur mélange (sélection gloutonne, 27 modèles) | **16,98** | **11,3** | 8,3 | 3,8 | 2,6 |
 
 Les colonnes « RUL » donnent l'écart moyen en valeur absolue sur ces plages. Le mélange passe de 17,13 à 16,98 depuis que le perceptron réparé et l'essai avec les conditions de vol sont dans la liste. Chiffres **non confirmés** sur les découpages B et C, et un peu optimistes (le mélange est choisi sur A). Test non lu.
+
+### 5. Recherche de réglages : modèle séquentiel (terminée à 23 h 34)
+
+98 variantes jugées sur les plis 0 et 1 (150 minutes en deux fois), puis les 8 meilleures refaites sur les 5 plis. Aucun échec ; à la reprise, aucune attente de mémoire, et la mémoire du processus est restée stable (environ 3,5 Go, 9 Go libres). 15 variantes étaient des doublons écrits différemment : la recherche les reconnaît désormais.
+
+| Modèle (5 plis) | RMSE |
+|---|---|
+| meilleur départ : GRU, 120 passages | 18,04 |
+| GRU, 120 passages, 96 états cachés, noyau 3 | 17,69 |
+| convolutions dilatées, 250 passages, noyau 3, lots de 12 moteurs | **17,55** |
+
+Comme attendu pour le meilleur d'un grand nombre d'essais, le gain mesuré sur 2 plis fond en partie sur 5 (GRU ci-dessus : −0,57 puis −0,35).
+
+Avec ces modèles (35 au total), le meilleur mélange descend à **16,90** (écart moyen 11,2 vols ; moyenne de 30 sélections : 16,94).

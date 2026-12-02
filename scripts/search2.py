@@ -11,6 +11,7 @@ import json
 import sys
 import time
 import traceback
+from dataclasses import asdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,6 +108,39 @@ def ident(family, spec):
     return f"x{family}_{hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:8]}"
 
 
+def canonical(spec):
+    """Le réglage tel que le modèle le lit (valeurs par défaut écrites, réglages sans effet retirés), pour ne pas
+    entraîner deux fois la même chose sous deux noms."""
+    spec = clone(spec)
+    kind = spec.pop("kind", None)
+    if kind in ("seq", "wnet"):
+        if kind == "seq":
+            from cmapss.seqnet import SeqConfig as Config
+        else:
+            from cmapss.wnet import WNetConfig as Config
+        spec = {**asdict(Config()), **spec}
+        if kind == "seq":
+            spec.pop("layers" if spec["body"] == "tcn" else "blocks")
+        else:
+            spec["horizon"] = spec["horizon"] or spec["epochs"]
+            if not spec["bins"]:
+                spec.pop("sigma")
+    return json.dumps({"kind": kind, **spec}, sort_keys=True)
+
+
+def best_distinct(scores, specs, n):
+    """Les `n` meilleurs essais réussis, un seul par réglage réellement différent."""
+    out, seen = [], set()
+    for name in sorted(scores, key=scores.get):
+        key = canonical(specs[name])
+        if np.isfinite(scores[name]) and key not in seen:
+            out.append(name)
+            seen.add(key)
+        if len(out) == n:
+            break
+    return out
+
+
 def evaluate(name, spec, folds, device):
     """RMSE « façon test » moyen sur les plis (entraîne ce qui manque)."""
     values = []
@@ -176,9 +210,9 @@ def search(family, start, minutes, folds, population, elite, device, seed, top):
         if name not in scores and all(c2.path_of("A", name, k, 0).exists() for k in folds):
             scores[name] = evaluate(name, spec, folds, device)
     allspecs = {**{n: s for n, s in zip(start, base)}, **known}
-    tried = {json.dumps(s, sort_keys=True) for s in allspecs.values()}
+    tried = {canonical(s) for s in allspecs.values()}
     while time.time() < t_end + sum(idle):                       # l'attente de mémoire ne compte pas
-        ranked = sorted(scores, key=scores.get)[:elite]
+        ranked = best_distinct(scores, allspecs, elite)
         for _ in range(200):
             if len(scores) - len(base) < population:                 # premières variantes : autour des points de départ
                 parent = base[rng.integers(len(base))]
@@ -190,13 +224,13 @@ def search(family, start, minutes, folds, population, elite, device, seed, top):
             else:
                 parent = allspecs[ranked[int(rng.integers(len(ranked)) * rng.random())]]
                 child, origin = mutate(parent, space, rng, int(rng.integers(1, 4))), "mutation"
-            if json.dumps(child, sort_keys=True) not in tried:
+            if canonical(child) not in tried:
                 break
-        tried.add(json.dumps(child, sort_keys=True))
+        tried.add(canonical(child))
         name = ident(family, child)
         allspecs[name] = child
         run_one(name, child, origin)
-    finalists = sorted(scores, key=scores.get)[:top]
+    finalists = best_distinct(scores, allspecs, top)
     print(f"\nFinalistes sur les plis {folds} : " + ", ".join(f"{n} {scores[n]:.3f}" for n in finalists), flush=True)
     for n in finalists:                                          # les meilleurs sur les 5 plis
         r, _ = memory.patiently(lambda: evaluate(n, allspecs[n], range(5), device), log=say)
