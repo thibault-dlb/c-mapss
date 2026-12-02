@@ -59,6 +59,12 @@ VARIANTS = {
     "moyen": v(size="moyen"), "grand": v(size="grand"), "noyau3": v(kernel=3), "noyau9": v(kernel=9),
     "attn": v(arch="attn"), "mean": v(arch="mean"), "lstm": v(arch="lstm"), "gru2": v(arch="gru2"),
     "tcn": v(arch="tcn"), "cnn": v(arch="cnn"), "transformer": v(arch="transformer"),
+    # combinaisons autour de l'entrée « écart au début de vie » (le gain le plus net du tri)
+    "d_dec02": v(delta=True, bias_noise=0.2), "d_dec08": v(delta=True, bias_noise=0.8), "d_cap150": v(delta=True, cap=150),
+    "d_retard2": v(delta=True, late_weight=2.0), "d_gru2": v(delta=True, arch="gru2"), "d_bruit01": v(delta=True, input_noise=0.1),
+    "d_h60": v(delta=True, context=60), "d_h90": v(delta=True, context=90), "d_h150": v(delta=True, context=150),
+    "d_moyen": v(delta=True, size="moyen"), "d_noyau9": v(delta=True, kernel=9), "d_crop50": v(delta=True, hist_crop=0.5),
+    "d_poids05": v(delta=True, engine_alpha=0.5), "d_ema099": v(delta=True, ema=0.99), "d_attn": v(delta=True, arch="attn"),
     # deuxième vague : optimisation
     "lr001": v(lr=0.001), "lr01": v(lr=0.01), "lot64": v(batch_size=64), "lot512": v(batch_size=512),
     "ema0": v(ema=0.0), "ema099": v(ema=0.99), "constant": v(sched="none"), "cos8": v(sched_epochs=8),
@@ -79,6 +85,7 @@ BASELINES = {
     "gb_fin": b(context=120, spans=(5, 10, 20, 30, 45, 60, 90, 120), iters=600, lr=0.04),
     "gb_multi135": b(cap=135, **LONG), "gb_multi_poids": b(alpha=1.0, **LONG),
     "gb_delta_long": b(delta=True, iters=600, lr=0.04, **LONG),
+    "gb_delta_fin": b(delta=True, context=120, spans=(5, 10, 20, 30, 45, 60, 90, 120), iters=600, lr=0.04),
 }
 # Plus grande RUL de chaque jeu de test (RUL_FD00x). Information tirée du test : sert uniquement au critère B.
 TEST_MAX = {"FD001": 145, "FD002": 195, "FD003": 145, "FD004": 195}

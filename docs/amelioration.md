@@ -95,3 +95,20 @@ Objectif de l'utilisateur : finir vers 11 h 30. Le tri complet a donc été arr�
 - Raccourcir l'historique au hasard n'apporte rien : cohérent avec la section 1.
 - Aucune autre architecture ne fait nettement mieux que le petit CNN + GRU.
 - La méthode de référence gagne environ 3 cycles en regardant plusieurs longueurs d'historique : une grande partie de l'avance du réseau venait de l'historique long.
+
+### 4. Confirmations, référence enrichie et mélanges (2026-12-02, 9 h 25 à 9 h 45)
+
+Sur les 5 plis (graine 0), critères A et B :
+
+| Modèle | A | B | plis gagnés contre `ref` (A) |
+|---|---|---|---|
+| `ref` | 20,40 | 19,55 | |
+| `decalage08` | 20,10 | 19,27 | 4/5 |
+| `gb_multi_delta` (référence enrichie : 4 longueurs d'historique et écarts au début de vie) | 20,34 | 19,26 | 3/5 |
+| `ref` + `gb_multi_delta` (moyenne) | 19,20 | 18,32 | 5/5 |
+| **`decalage08` + `gb_multi_delta`** | **19,17** | **18,30** | **5/5** |
+
+- Les autres petits gains du tri ne tiennent pas sur 5 plis : `cap150` −0,07 (3/5), `retard2` −0,03 (2/5), `bruit01` −0,01, `gru2` +0,02, `poids1` +0,26.
+- Optimisation (plis 0 et 1) : aucun réglage de taux, de lot, d'EMA ou de décroissance ne fait mieux, hormis `ema099` (−0,06, dans le bruit). 120 cycles d'historique reste le meilleur (30 : 23,12 ; 60, 90 et 150 : environ 20,25 contre 19,36).
+- **Entrée « écart au début de vie » pour le réseau (`delta`)** : gagne sur les 3 plis mesurés ensemble (19,14 contre 19,90, 2 plis sur 3). Mélangée à la référence enrichie (`delta` + `gb_delta_long`) : 18,66 contre 19,90 (3/3). **Plis 3 et 4 non faits.**
+- **Interruption à 9 h 44** : les deux calculs en arrière-plan ont été arrêtés faute de mémoire. Deux calculs gourmands tournaient en même temps (entrées `delta` sur la carte graphique et référence enrichie sur le processeur). Perdus : `delta` plis 3 et 4, `gb_delta_long` pli 4, et toutes les combinaisons `d_*` (aucune faite).
