@@ -32,22 +32,24 @@ SPACES = {
         "weight_decay": [0.0, 0.001, 0.01, 0.05], "bias_noise": [0.2, 0.4, 0.6, 0.8, 1.2],
         "input_noise": [0.0, 0.05, 0.1, 0.2], "ema": [0.99, 0.999], "warp": [0.0, 0.1, 0.2, 0.35],
         "bins": [0, 0, 40, 80], "sigma": [1.0, 1.5, 2.5], "engine_alpha": [0.0, 0.0, 0.5],
+        "channel_drop": [0.0, 0.0, 0.05, 0.15], "age_noise": [0.0, 0.0, 0.05, 0.15], "mixup": [0.0, 0.0, 0.2, 0.6],
     },
     "seq": {
         "inputs": ["base+delta+age", "base+delta+age", "delta+age"], "body": ["gru", "gru", "tcn"],
         "channels": [24, 32, 48, 64, 96], "hidden": [24, 32, 48, 64, 96, 128], "layers": [1, 1, 2],
         "kernel": [3, 5, 7], "blocks": [4, 5, 6, 7], "dropout": [0.0, 0.1, 0.2, 0.35], "cap": [150, 175, 200, 225],
         "lam": [0.0, 0.05, 0.2], "lr": [0.001, 0.002, 0.004, 0.008], "batch": [12, 24, 48],
-        "epochs": [30, 45, 60, 90, 130], "weight_decay": [0.001, 0.01, 0.05, 0.15],
+        "epochs": [60, 90, 130, 180, 250], "weight_decay": [0.001, 0.01, 0.05, 0.15],
         "bias_noise": [0.0, 0.2, 0.4, 0.7, 1.0], "input_noise": [0.0, 0.05, 0.15, 0.3], "ema": [0.98, 0.99, 0.995],
         "warp": [0.0, 0.1, 0.15, 0.25, 0.4], "engine_weight": [0.0, 0.5, 1.0],
+        "channel_drop": [0.0, 0.0, 0.05, 0.15], "age_noise": [0.0, 0.0, 0.05, 0.15],
     },
 }
 # Familles « en tableau » : l'espace mêle réglages de la méthode (`params.`) et préparation des variables
 _TAB = {"cap": [135, 150, 165, 180], "alpha": [0.0, 0.0, 0.5, 1.0],
         "spans": [[10, 30, 60, 120], [10, 30, 60, 120], [5, 15, 40, 100], [10, 30, 60, 120, 200], [20, 60, 160], [15, 50]],
         "groups": [["age", "full", "ewm", "start"], ["age", "full", "ewm", "start"], ["age", "full"], ["age", "ewm"],
-                   ["age"], ["age", "full", "ewm"]]}
+                   ["age"], ["age", "full", "ewm"], ["age", "full", "ewm", "start", "cond"]]}
 SPACES["lgb"] = {**_TAB, "params.n_estimators": [800, 1500, 2500, 4000], "params.learning_rate": [0.005, 0.01, 0.015, 0.03],
                  "params.num_leaves": [7, 15, 31, 63], "params.min_child_samples": [50, 200, 500, 1000],
                  "params.colsample_bytree": [0.1, 0.2, 0.3, 0.6], "params.subsample": [0.5, 0.8],
@@ -60,9 +62,9 @@ SPACES["cat"] = {**_TAB, "params.iterations": [1500, 3000, 5000, 8000], "params.
                  "params.depth": [4, 5, 6, 7, 8], "params.l2_leaf_reg": [1.0, 5.0, 15.0, 40.0],
                  "params.random_strength": [0.5, 1.0, 3.0]}
 SPACES["mlp"] = {**_TAB, "params.width": [128, 256, 384], "params.depth": [1, 2, 3, 4],
-                 "params.dropout": [0.1, 0.2, 0.35, 0.5], "params.epochs": [8, 15, 25, 40],
+                 "params.dropout": [0.1, 0.2, 0.3, 0.4], "params.epochs": [5, 8, 12, 18, 25],
                  "params.lr": [0.0005, 0.001, 0.002, 0.004], "params.batch": [512, 1024, 2048],
-                 "params.bias_noise": [0.0, 0.2, 0.4, 0.8], "params.input_noise": [0.0, 0.05, 0.15],
+                 "params.bias_noise": [0.0, 0.05, 0.1, 0.2], "params.input_noise": [0.0, 0.05, 0.15, 0.3], "params.clip_z": [4.0, 8.0, 15.0],
                  "params.cap": [150, 160, 180], "params.weight_decay": [0.01, 0.05, 0.2]}
 
 

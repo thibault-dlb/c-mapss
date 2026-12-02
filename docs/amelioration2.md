@@ -47,3 +47,17 @@ La première campagne reste reproduite : réseau 19,53 (alors 19,49), arbres 20,
 **Échec** : la cohérence dans le temps (moyenner la prédiction du jour avec les prédictions passées, diminuées du nombre de vols écoulés) dégrade l'erreur (17,28 → 18,05 ou pire). Les poids appris donnent un poids nul aux vols passés.
 
 **Courbes** : le réseau à fenêtre est au mieux vers le 3e passage puis surapprend (17,07 → 18,31 au 8e, pli 0) ; le modèle séquentiel progressait encore à 60 passages.
+
+### 2. Deuxième vague (découpage A)
+
+| Essai | RMSE | RUL 6-125 |
+|---|---|---|
+| modèle séquentiel, 60 passages | 18,96 | 13,73 |
+| 120 passages | 18,04 | 13,49 |
+| 220 passages | 18,16 | 13,89 |
+| convolutions dilatées, 150 passages | 18,43 | 14,04 |
+| perceptron réparé (variable constante à l'entraînement ; brouillage mal adapté) | 18,78 | 16,29 |
+
+**Échecs** : la méthode par ressemblance est nettement moins bonne (22,0 à 24,2 selon les réglages) ; la part des vols faits dans chaque condition de vol n'apporte rien (XGBoost 18,55 contre 18,56).
+
+Mélange par sélection gloutonne sur les 26 modèles de ce stade : **17,13** sur A.

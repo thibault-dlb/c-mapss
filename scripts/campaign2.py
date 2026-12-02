@@ -70,7 +70,9 @@ EXPS = {
     "t_lgb_all": t("lgb", LGB, groups=["age", "full", "ewm", "start"]),
     "t_xgb_all": t("xgb", XGB, groups=["age", "full", "ewm", "start"]),
     "t_cat_all": t("cat", CAT, groups=["age", "full", "ewm", "start"]),
-    "t_mlp_all": t("mlp", {}, groups=["age", "full", "ewm", "start"]),
+    "t_mlp_all": t("mlp", {"epochs": 8, "bias_noise": 0.1}, groups=["age", "full", "ewm", "start"]),
+    # part des vols faits dans chaque condition (autre information tirée de l'historique)
+    "t_xgb_cond": t("xgb", XGB, groups=["age", "full", "ewm", "start", "cond"]),
     # modèles séquentiels sur toute la vie
     "s_gru": s(),
     "s_tcn": s(body="tcn"),

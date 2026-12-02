@@ -38,6 +38,8 @@ class SeqConfig:
     input_noise: float = 0.05
     ema: float = 0.99
     warp: float = 0.15
+    channel_drop: float = 0.0    # probabilité d'effacer une colonne entière d'un moteur (sauf l'âge)
+    age_noise: float = 0.0       # écart-type d'un décalage de l'âge, par moteur
     engine_weight: float = 0.5   # 0 : chaque cycle pèse autant ; 1 : chaque moteur pèse autant
     clip: float = 1.0
     seed: int = 0
@@ -206,6 +208,11 @@ def train(tab, engines, cfg, device="cuda", val=None, log=None):
                 x = x + cfg.input_noise * torch.randn_like(x) * data.noisy
             if cfg.bias_noise > 0:
                 x = x + cfg.bias_noise * torch.randn(len(e), 1, x.shape[2], device=device) * data.noisy
+            if cfg.age_noise > 0 and data.age is not None:
+                x = x + cfg.age_noise * torch.randn(len(e), 1, 1, device=device) * (1.0 - data.noisy)
+            if cfg.channel_drop > 0:
+                keep = (torch.rand(len(e), 1, x.shape[2], device=device) >= cfg.channel_drop).float()
+                x = x * torch.maximum(keep, 1.0 - data.noisy)
             out, logit = model(x)
             m = mask.float()
             m[:, :WINDOW - 1] *= 0.25                           # les tout premiers cycles comptent moins

@@ -11,7 +11,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .data import SENSORS_KEPT, SETTINGS, load_all
+from .data import CONDITIONS, SENSORS_KEPT, SETTINGS, load_all
 from .folds import make_folds
 from .loader import DELTA_FEATURES, RUL_TEST_MAX, RUL_TEST_MIN, add_start_delta
 from .metrics import SUBSETS, phm_penalty
@@ -38,6 +38,7 @@ class Table:
     rul: np.ndarray          # (N,) RUL vraie, non plafonnée
     subset: np.ndarray       # (n,) 0 à 3
     fold: np.ndarray = None  # (n,) pli de validation de chaque moteur (None : modèle final ou test)
+    cond: np.ndarray = None  # (N,) numéro de la condition de vol (0 à 5)
 
     def cols(self, names):
         return [self.columns.index(c) for c in names]
@@ -95,7 +96,8 @@ def table(split, fold):
     subset = np.array([SUBSETS.index(e.split("_")[0]) for e in engine_id])
     return Table(values=np.ascontiguousarray(scaled[COLUMNS].to_numpy(dtype=np.float32)), columns=list(COLUMNS),
                  engine=engine, engine_id=engine_id, start=start, length=length, cycle=cycle,
-                 rul=scaled["rul"].to_numpy(dtype=np.float32), subset=subset, fold=pli)
+                 rul=scaled["rul"].to_numpy(dtype=np.float32), subset=subset, fold=pli,
+                 cond=scaled["cond"].map({c: i for i, c in enumerate(CONDITIONS)}).to_numpy().astype(np.int64))
 
 
 def train_ends(tab, split, fold):

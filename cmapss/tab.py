@@ -6,7 +6,8 @@ Groupes de variables :
 - `age` : nombre de cycles déjà faits ;
 - `full` : sur tout l'historique depuis le premier cycle : moyenne, écart-type et pente ;
 - `ewm` : moyennes lissées (poids exponentiels) des écarts au début de vie ;
-- `start` : niveau de départ du moteur (moyenne de ses 20 premiers cycles).
+- `start` : niveau de départ du moteur (moyenne de ses 20 premiers cycles) ;
+- `cond` : part des cycles déjà faits dans chacune des 6 conditions de vol.
 """
 import math
 import time
@@ -76,6 +77,8 @@ def build(tab, spans=(10, 30, 60, 120), delta=True, groups=()):
         offset += [-1] * (len(EWM_ALPHAS) * len(d_idx))
     if "start" in groups:
         offset += [-1] * len(base_idx)
+    if "cond" in groups:
+        offset += [-1] * 6
     X = np.empty((len(V), len(offset)), dtype=np.float32)
     for e, (s, length) in enumerate(zip(tab.start, tab.length)):
         arr = V[s:s + length]
@@ -90,6 +93,9 @@ def build(tab, spans=(10, 30, 60, 120), delta=True, groups=()):
         if "start" in groups:
             x = tab.values[s:s + length]
             parts.append(x[:, base_idx] - x[:, d_idx])
+        if "cond" in groups:
+            one = np.eye(6, dtype=np.float32)[tab.cond[s:s + length]]
+            parts.append(np.cumsum(one, axis=0) / np.arange(1, length + 1, dtype=np.float32)[:, None])
         X[s:s + length] = np.concatenate(parts, axis=1)
     return X, np.array(offset)
 
@@ -149,9 +155,12 @@ def _fit_mlp(Xtr, ytr, p, seed, weight, device, offset_col):
     set_seed(seed, device)
     width, depth = p.get("width", 256), p.get("depth", 3)
     drop, epochs, lr, batch = p.get("dropout", 0.2), p.get("epochs", 20), p.get("lr", 2e-3), p.get("batch", 1024)
-    cap, shift, noise = p.get("cap", 160), p.get("bias_noise", 0.3), p.get("input_noise", 0.05)
+    cap, shift, noise = p.get("cap", 160), p.get("bias_noise", 0.0), p.get("input_noise", 0.05)
     mu = torch.from_numpy(Xtr.mean(0, dtype=np.float64).astype(np.float32)).to(device)
-    sd = torch.from_numpy((Xtr.std(0, dtype=np.float64) + 1e-6).astype(np.float32)).to(device)
+    std = Xtr.std(0, dtype=np.float64)
+    # une variable constante à l'entraînement ne dit rien : poids nul (sinon un écart infime en validation devient énorme)
+    sd = torch.from_numpy(np.where(std > 1e-4, std, np.inf).astype(np.float32)).to(device)
+    clip = p.get("clip_z", 8.0)
     X = torch.from_numpy(Xtr).to(device)
     y = torch.from_numpy((np.minimum(ytr, cap) / cap).astype(np.float32)).to(device)
     w = None if weight is None else torch.from_numpy(np.asarray(weight, dtype=np.float32)).to(device)
@@ -184,7 +193,7 @@ def _fit_mlp(Xtr, ytr, p, seed, weight, device, offset_col):
             if shift > 0:
                 off = shift * torch.randn(len(i), n_col, device=device)
                 x = x + off[:, col] * has
-            x = (x - mu) / sd
+            x = ((x - mu) / sd).clamp(-clip, clip)
             if noise > 0:
                 x = x + noise * torch.randn_like(x)
             e = (model(x).squeeze(1) - y[i]) ** 2
@@ -202,7 +211,7 @@ def _fit_mlp(Xtr, ytr, p, seed, weight, device, offset_col):
     def predict(Z):
         with torch.no_grad():
             Z = torch.from_numpy(np.ascontiguousarray(Z))
-            return np.concatenate([(ev((Z[i:i + 8192].to(device) - mu) / sd).squeeze(1) * cap).cpu().numpy()
+            return np.concatenate([(ev(((Z[i:i + 8192].to(device) - mu) / sd).clamp(-clip, clip)).squeeze(1) * cap).cpu().numpy()
                                    for i in range(0, len(Z), 8192)])
 
     return predict

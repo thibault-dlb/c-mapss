@@ -40,6 +40,9 @@ class WNetConfig:
     warp: float = 0.0            # étirement du temps : facteur tiré entre 1/(1+warp) et 1+warp, RUL divisée d'autant
     bins: int = 0                # > 0 : la sortie est une distribution sur `bins` cases de 0 à `cap` ; prédiction = espérance
     sigma: float = 1.5           # largeur de la cible en cases (distribution)
+    channel_drop: float = 0.0    # probabilité d'effacer une colonne entière d'une fenêtre (sauf l'âge)
+    age_noise: float = 0.0       # écart-type d'un décalage de l'âge, par fenêtre (en unités AGE_SCALE)
+    mixup: float = 0.0           # > 0 : mélange deux à deux des fenêtres et de leurs RUL (loi bêta de paramètre `mixup`)
     engine_alpha: float = 0.0
     late_weight: float = 1.0
     huber: float = 0.0
@@ -168,11 +171,26 @@ def train(tab, ends, cfg, device="cuda", val=None, graph=True, log=None):
             x = x + cfg.input_noise * torch.randn_like(x) * win.noisy
         if cfg.bias_noise > 0:
             x = x + cfg.bias_noise * torch.randn(B, 1, x.shape[2], device=device) * win.noisy
+        if cfg.age_noise > 0 and win.age is not None:
+            x = x + cfg.age_noise * torch.randn(B, 1, 1, device=device) * (1.0 - win.noisy)
+        if cfg.channel_drop > 0:
+            keep = (torch.rand(B, 1, x.shape[2], device=device) >= cfg.channel_drop).float()
+            x = x * torch.maximum(keep, 1.0 - win.noisy)
+        y = torch.clamp(y, max=float(cfg.cap))
+        r = reg[idx]
+        if mix is not None:                                     # mêmes tirages pour tout le lot : formes fixes
+            lam = mix[0]
+            other = torch.argsort(torch.rand(B, device=device))
+            x = lam * x + (1.0 - lam) * x[other]
+            y = lam * y + (1.0 - lam) * y[other]
+            r = lam * r + (1.0 - lam) * r[other]
         out, logit = model(x)
-        loss = _loss(cfg, out, torch.clamp(y, max=float(cfg.cap)), logit, reg[idx], None if sw is None else sw[idx], centers)
+        loss = _loss(cfg, out, y, logit, r, None if sw is None else sw[idx], centers)
         loss.backward()
         nn.utils.clip_grad_norm_(model.parameters(), cfg.clip)
 
+    mix = torch.full((1,), 0.5, device=device) if cfg.mixup > 0 else None     # tiré à chaque lot, hors du graphe
+    mix_rng = np.random.default_rng(cfg.seed)
     g = None
     if use_graph:
         saved = {k: v.clone() for k, v in model.state_dict().items()}
@@ -209,6 +227,8 @@ def train(tab, ends, cfg, device="cuda", val=None, graph=True, log=None):
         perm = torch.randperm(n, generator=gen).to(device)
         for b in range(steps):
             idx.copy_(perm[b * B:(b + 1) * B])
+            if mix is not None:
+                mix.fill_(float(mix_rng.beta(cfg.mixup, cfg.mixup)))
             if g is not None:
                 g.replay()
             else:
