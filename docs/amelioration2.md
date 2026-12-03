@@ -1,4 +1,6 @@
-# Deuxième campagne d'amélioration (à partir du 2026-12-02 au soir)
+# Deuxième campagne d'amélioration (2026-12-02 au soir à 2026-12-03 matin)
+
+**Résultat : 15,95 de RMSE sur le test (avant : 17,90), avec une moyenne pondérée de 8 modèles.** Détail en sections 11 à 13.
 
 Accord de l'utilisateur : « Tu fais tout ce que tu veux, réfléchis bien à toutes les possibilités d'amélioration. Tu peux faire tous les tests aussi longs que tu veux sur ce PC. L'objectif, c'est d'atteindre le meilleur score que tu peux. » Commits, push et notifications aux jalons.
 

@@ -2,7 +2,7 @@
 
 Projet étudiant : entraîner un modèle d'IA pour la **maintenance prédictive** (prédiction de la durée de vie restante, RUL) sur le jeu de données NASA C-MAPSS.
 
-**Rapport non technique (en anglais, PDF de 10 pages) : [reports/C-MAPSS_report.pdf](reports/C-MAPSS_report.pdf).** Il présente le modèle de la première campagne d'amélioration ; une deuxième campagne est en cours ([docs/amelioration2.md](docs/amelioration2.md)).
+**Rapport non technique (en anglais, PDF de 10 pages) : [reports/C-MAPSS_report.pdf](reports/C-MAPSS_report.pdf).** Résultat actuel : **15,95 cycles de RMSE sur le test** (baseline : 21,67), obtenu le 2026-12-03 ([docs/amelioration2.md](docs/amelioration2.md)).
 
 ## Objectif du projet
 
@@ -13,6 +13,7 @@ Pour un moteur d'avion (turbofan) en service, on dispose de mesures de capteurs 
 ### Ce que le modèle doit faire
 
 - **Entrées :** l'historique récent d'un moteur (**120 cycles** visibles par le réseau depuis le 2026-12-01, au lieu de 30 : voir plus bas), avec pour chaque cycle les **capteurs utiles** et les **3 réglages opérationnels (conditions de vol)**.
+  Depuis le 2026-12-03, le modèle final reçoit aussi l'**âge du moteur** (nombre de cycles déjà faits) et certains de ses modèles lisent tout l'historique depuis le premier cycle.
 - **Sortie principale :** la RUL du moteur au dernier cycle observé.
 - **Sortie secondaire :** le régime de panne probable, pour que le modèle **devine lui-même le mode de panne** au moment du test, sans qu'on le lui indique.
 
@@ -94,7 +95,10 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `viz/evolution/` | Vidéo simple « ce qui évolue pendant l'entraînement » (forme fixe, filtres, prédictions, erreur), rejouée depuis une copie du journal réel de l'essai |
 | `cmapss/search.py` | Espace de recherche d'hyperparamètres, tirage reproductible, classement pli par pli |
 | `docs/amelioration.md`, `scripts/campaign.py` | Campagne d'amélioration : protocole, pistes essayées, résultats ; banc d'essai |
-| `scripts/dashboard.py`, `viz/dashboard/` | Tableau de bord des essais (anglais) |
+| `docs/amelioration2.md`, `scripts/campaign2.py`, `search2.py`, `select2.py` | Deuxième campagne : protocole, résultats ; banc d'essai, recherche de réglages, choix du mélange, lecture du test |
+| `cmapss/traj.py`, `wnet.py`, `seqnet.py`, `tab.py`, `similarity.py`, `ensemble.py`, `memory.py` | Trajectoires à plat et mesure de validation ; réseau à fenêtres ; modèles sur toute la vie ; modèles sur résumés ; pistes écartées ; surveillance de la mémoire |
+| `docs/campagne2_*.json` | Réglages du modèle final, liste fermée écrite avant le test, résultat du test |
+| `scripts/dashboard.py`, `viz/dashboard/` | Tableau de bord des essais de la première campagne (anglais) |
 | `scripts/graphe_erreur.py`, `reports/figures/erreur_selon_vols_restants.png` | Erreur moyenne selon les vols restants |
 | `reports/C-MAPSS_report.pdf` | **Rapport non technique en anglais** (10 pages) ; source `reports/report/report.html`, figures et PDF refaits par `scripts/report_pdf.py` (impression avec Microsoft Edge) |
 | `tests/` | Tests `pytest` (ceux du GPU sont ignorés sans CUDA) |
@@ -120,6 +124,14 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
   | **Modèle final** | **14,3** | **19,1** | **15,9** | **18,6** | **17,9** | **5 998** |
 
   Le mode de panne reste mal reconnu sur FD003 et FD004.
+- **Deuxième campagne, 2026-12-02 au soir à 2026-12-03 matin** (`docs/amelioration2.md`) : le nouveau modèle final est la moyenne pondérée de **8 modèles** de quatre familles (réseaux sur les 120 derniers cycles, réseaux sur toute la vie, perceptrons et XGBoost sur des résumés), qui reçoivent tous l'âge du moteur. Choisi en validation, confirmé sur deux découpages jamais utilisés (16,85 et 16,86 contre 19,00 et 19,17), puis lu une seule fois sur le test :
+
+  | RMSE sur le test (cycles) | FD001 | FD002 | FD003 | FD004 | Total | Score PHM08 |
+  |---|---|---|---|---|---|---|
+  | Modèle final du 2026-12-02 | 14,3 | 19,1 | 15,9 | 18,6 | 17,9 | 5 998 |
+  | **Modèle final du 2026-12-03** | **13,9** | **17,6** | **13,4** | **15,9** | **15,95** | **4 852** |
+
+  Écart absolu moyen : 10,2 cycles (médian : 5,0). Le mode de panne n'a pas été retravaillé. Réserves : troisième lecture du test ; l'âge suppose que l'historique commence au premier vol.
 - Exigence : normalisation et entraînement doivent être visuels et filmables (voir `docs/plan.md`). Fait pour la normalisation, les fenêtres, les métriques, la baseline et l'entraînement (tableau de bord en direct utilisé pendant l'entraînement complet ; vidéo finale à faire).
 - Environnement Python configuré (`.venv`, voir `requirements.txt` et `docs/plan.md`).
 
