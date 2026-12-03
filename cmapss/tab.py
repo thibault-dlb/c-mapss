@@ -119,8 +119,10 @@ def fit_predict(Xtr, ytr, Xva, learner, params, seed=0, weight=None, device="cud
         predict = m.predict
     elif learner == "xgb":
         import xgboost as xgb
-        if p.pop("loss", None) == "grav":
-            grav = {k: p.pop("grav_" + k) for k in ("h", "c", "late", "floor") if "grav_" + k in p}
+        kind_of_loss = p.pop("loss", None)
+        grav = {k[5:]: p.pop(k) for k in list(p) if k.startswith("grav_")}
+        grav.pop("mix", None)
+        if kind_of_loss == "grav":
             p.update(objective=xgb_objective(np.asarray(ytr, np.float64), **grav), base_score=40.0)
         m = xgb.XGBRegressor(random_state=seed, device=device, tree_method="hist", **p)
         m.fit(Xtr, ytr, sample_weight=weight)

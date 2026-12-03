@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import numpy as np
 
 import campaign2 as c2
-from cmapss import memory
+from cmapss import gravite, memory
 from cmapss.traj import reference, score, val_rows
 
 SPACES = {
@@ -86,6 +86,23 @@ WIDER = {"wnet": {"lr": [0.0005], "input_noise": [0.3, 0.4], "engine_alpha": [1.
                  "params.dropout": [0.0, 0.05]}}
 
 
+# Recherches guidées par une note de gravité : la faute d'entraînement et ses réglages entrent dans l'espace
+_GRAV = {"loss": ["grav", "grav", "grav", "mse"], "grav_h": [10.0, 20.0, 30.0, 50.0], "grav_c": [5.0, 10.0, 20.0, 40.0],
+         "grav_late": [1.0, 1.5, 2.0, 3.0], "grav_mix": [0.0, 0.0, 0.3, 1.0, 3.0]}
+_FLOOR = {"A": [0.0, 0.0, 0.0, 2.0], "B": [5.0, 5.0, 5.0, 3.0, 8.0]}
+
+
+def grave_space(family, metric):
+    space = dict(SPACES[family])
+    tab = family in ("lgb", "xgb", "cat", "mlp")
+    extra = {**_GRAV, "grav_floor": _FLOOR[metric]}
+    if family == "xgb":
+        extra.pop("grav_mix")
+    space.update({("params." + k if tab else k): v for k, v in extra.items()})
+    space["cap"] = [100, 125, 150, 175, 200] if not tab else [100, 120, 135, 150, 170]
+    return space
+
+
 def get(spec, key):
     if key.startswith("params."):
         return spec["params"].get(key[7:])
@@ -143,6 +160,10 @@ def canonical(spec):
                 spec.pop("sigma")
     if kind == "tab":
         spec["params"] = {**TAB_DEFAULTS.get(spec["learner"], {}), **spec["params"]}
+        if spec["params"].get("loss") != "grav":
+            spec["params"] = {k: v for k, v in spec["params"].items() if k != "loss" and not k.startswith("grav_")}
+    elif kind in ("seq", "wnet") and spec["loss"] != "grav":
+        spec = {k: v for k, v in spec.items() if k != "loss" and not k.startswith("grav_")}
     return json.dumps({"kind": kind, **spec}, sort_keys=True)
 
 
@@ -159,9 +180,10 @@ def best_distinct(scores, specs, n):
     return out
 
 
-def evaluate(name, spec, folds, device):
-    """RMSE « façon test » moyen sur les plis (entraîne ce qui manque)."""
-    values = []
+def evaluate(name, spec, folds, device, metric="rmse"):
+    """Erreur moyenne sur les plis (entraîne ce qui manque) : RMSE « façon test », ou note de gravité A ou B des annonces
+    recalées (la fonction de chaque pli apprise sur les autres)."""
+    values, whole = [], np.full(len(reference().rul), np.nan)
     for k in folds:
         out = c2.path_of("A", name, k, 0)
         if not out.exists():
@@ -174,24 +196,30 @@ def evaluate(name, spec, folds, device):
             np.save(out, np.asarray(pred, dtype=np.float32))
             out.with_suffix(".json").write_text(json.dumps(info), encoding="utf-8")
         values.append(json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))["rmse"])
-    return float(np.mean(values))
+        whole[val_rows("A", k)] = np.load(out)
+    if metric == "rmse":
+        return float(np.mean(values))
+    floor = gravite.NOTES[metric]
+    folds = list(folds)
+    return float(gravite.fold_notes(gravite.recalibrate(whole, "A", floor, folds), "A", folds, floor).mean())
 
 
 def say(text):
     print(f"{time.strftime('%H:%M')} {text}", flush=True)
 
 
-def search(family, start, minutes, folds, population, elite, device, seed, top, wider=False):
-    space = dict(SPACES[family])
+def search(family, start, minutes, folds, population, elite, device, seed, top, wider=False, metric="rmse"):
+    space = dict(SPACES[family]) if metric == "rmse" else grave_space(family, metric)
+    tag = "" if metric == "rmse" else "g" + metric.lower()
     if wider:
         for key, values in WIDER[family].items():
             space[key] = space[key] + values
     exps = c2.experiments()
     base = [clone(exps[n]) for n in start]
-    store = c2.OUT / "exps" / f"search_{family}.json"
+    store = c2.OUT / "exps" / f"search_{family}{'_' + tag if tag else ''}.json"
     store.parent.mkdir(parents=True, exist_ok=True)
     known = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
-    log = c2.OUT / "logs" / f"search_{family}.csv"
+    log = c2.OUT / "logs" / f"search_{family}{'_' + tag if tag else ''}.csv"
     log.parent.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng([seed, len(known)])               # à la reprise, d'autres tirages
     spent = 0.0                                                  # secondes déjà dépensées avant une interruption
@@ -205,7 +233,7 @@ def search(family, start, minutes, folds, population, elite, device, seed, top, 
         store.write_text(json.dumps(known, indent=0), encoding="utf-8")
         t0 = time.perf_counter()
         try:
-            r, waited = memory.patiently(lambda: evaluate(name, spec, folds, device), log=say)
+            r, waited = memory.patiently(lambda: evaluate(name, spec, folds, device, metric), log=say)
         except Exception:                                        # réglage impossible (mémoire...) : on passe
             traceback.print_exc()
             print(f"ECHEC {name}", flush=True)
@@ -229,7 +257,7 @@ def search(family, start, minutes, folds, population, elite, device, seed, top, 
         run_one(n, spec, "départ")
     for name, spec in list(known.items()):                       # reprise : les réglages déjà essayés
         if name not in scores and all(c2.path_of("A", name, k, 0).exists() for k in folds):
-            scores[name] = evaluate(name, spec, folds, device)
+            scores[name] = evaluate(name, spec, folds, device, metric)
     allspecs = {**{n: s for n, s in zip(start, base)}, **known}
     tried = {canonical(s) for s in allspecs.values()}
     while time.time() < t_end + sum(idle):                       # l'attente de mémoire ne compte pas
@@ -248,13 +276,13 @@ def search(family, start, minutes, folds, population, elite, device, seed, top, 
             if canonical(child) not in tried:
                 break
         tried.add(canonical(child))
-        name = ident(family, child)
+        name = ident(family + tag, child)
         allspecs[name] = child
         run_one(name, child, origin)
     finalists = best_distinct(scores, allspecs, top)
     print(f"\nFinalistes sur les plis {folds} : " + ", ".join(f"{n} {scores[n]:.3f}" for n in finalists), flush=True)
     for n in finalists:                                          # les meilleurs sur les 5 plis
-        r, _ = memory.patiently(lambda: evaluate(n, allspecs[n], range(5), device), log=say)
+        r, _ = memory.patiently(lambda: evaluate(n, allspecs[n], range(5), device, metric), log=say)
         print(f"5 plis : {n} {r:.3f}  {json.dumps(allspecs[n])}{memory.report()}", flush=True)
     print("TERMINE", flush=True)
 
@@ -270,10 +298,11 @@ def main():
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--wider", action="store_true", help="grille élargie (deuxième tour)")
+    ap.add_argument("--metric", choices=["rmse", "A", "B"], default="rmse", help="note qui guide la recherche")
     ap.add_argument("--device", default="cuda")
     a = ap.parse_args()
     search(a.family, a.start.split(","), a.minutes, [int(x) for x in a.folds.split(",")], a.population, a.elite,
-           a.device, a.seed, a.top, a.wider)
+           a.device, a.seed, a.top, a.wider, a.metric)
 
 
 if __name__ == "__main__":

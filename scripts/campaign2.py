@@ -131,6 +131,11 @@ def fit(spec, split, fold, seed, device):
     rows = None if fold == "all" else val_rows(split, fold)
     spec = dict(spec)
     kind = spec.pop("kind")
+    fraction = spec.pop("fraction", 1.0)                     # courbe d'apprentissage : une partie des moteurs seulement
+    if fraction < 1:
+        engines = np.unique(tab.engine[ends])
+        keep = np.random.default_rng([seed, 99]).choice(engines, int(round(fraction * len(engines))), replace=False)
+        ends = ends[np.isin(tab.engine[ends], keep)]
     if kind == "wnet":
         from cmapss.wnet import WNetConfig, train
         cfg = WNetConfig(**{**spec, "seed": seed, "channels": tuple(spec.get("channels", (16, 32)))})

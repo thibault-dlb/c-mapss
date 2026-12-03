@@ -76,3 +76,23 @@ def test_faute_d_entrainement_coherente_avec_la_note():
     assert low.grad[0] == 0 and low.grad[1] < 0                    # rien à apprendre / il faut annoncer plus
     grad, hess = g.xgb_objective(np.array([3.0, 40.0]), floor=5.0)(np.array([3.0, 40.0]), np.array([1.0, 1.0]))
     assert grad[0] == 0 and grad[1] < 0 and np.all(hess > 0)
+
+
+def test_les_recherches_guidees_par_la_note():
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import campaign2
+    import search2
+
+    rng = np.random.default_rng(0)
+    base = campaign2.experiments()["t_mlp_all"]
+    for family, metric in (("wnet", "A"), ("attn", "B"), ("mlp", "A"), ("xgb", "B")):
+        space = search2.grave_space(family, metric)
+        assert any(k.endswith("grav_floor") for k in space) and (family != "xgb" or "params.grav_mix" not in space)
+    child = search2.mutate(base, search2.grave_space("mlp", "B"), rng, 3)
+    plain = search2.clone(base)
+    plain["params"].update(loss="mse", grav_h=30.0)                     # sans effet : même réglage
+    assert search2.canonical(plain) == search2.canonical(base)
+    plain["params"]["loss"] = "grav"
+    assert search2.canonical(plain) != search2.canonical(base) and child["kind"] == "tab"
