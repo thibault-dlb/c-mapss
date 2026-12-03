@@ -1,0 +1,178 @@
+{
+ "runs": 1646,
+ "chosen": true,
+ "source": "final test",
+ "life": {
+  "source": "final test, 707 engines",
+  "bins": [
+   "6-25",
+   "26-45",
+   "46-65",
+   "66-85",
+   "86-105",
+   "106-125",
+   "126-145",
+   "146-195"
+  ],
+  "series": [
+   {
+    "label": "Original baseline",
+    "kind": "baseline",
+    "values": [
+     4.188021659851074,
+     6.815747261047363,
+     12.033916473388672,
+     19.432832717895508,
+     17.58539390563965,
+     15.159818649291992,
+     15.178630828857422,
+     37.66571807861328
+    ]
+   },
+   {
+    "label": "Previous final model",
+    "kind": "other",
+    "values": [
+     2.4953243515708228,
+     4.109260448511096,
+     8.080461861430734,
+     14.292379218411734,
+     15.709719019028746,
+     17.368971337212457,
+     12.120666861534119,
+     26.769346902536792
+    ]
+   },
+   {
+    "label": "Final model",
+    "kind": "best",
+    "values": [
+     2.0291161468724885,
+     2.8181635989750013,
+     4.975207066190416,
+     10.81877687511069,
+     13.408844278732248,
+     16.367169207299664,
+     11.252073777349372,
+     22.589421112359375
+    ]
+   }
+  ]
+ },
+ "top": [
+  {
+   "id": "mix",
+   "label": "Team of 8 (final)",
+   "long": "weighted average of 8 models",
+   "error": 16.782383289632456
+  },
+  {
+   "id": "xwnet_1760a817",
+   "label": "Net, 120 flights + age",
+   "long": "xwnet_1760a817",
+   "error": 17.379847446630613
+  },
+  {
+   "id": "xseq_31fc9fdd",
+   "label": "Net, whole life",
+   "long": "xseq_31fc9fdd",
+   "error": 17.54734727963084
+  },
+  {
+   "id": "xattn_da200cd8",
+   "label": "Attention, whole life",
+   "long": "xattn_da200cd8",
+   "error": 17.914086699411374
+  },
+  {
+   "id": "xmlp_d8de0352",
+   "label": "Small net on summaries",
+   "long": "xmlp_d8de0352",
+   "error": 18.006023661156433
+  },
+  {
+   "id": "xxgb_305be128",
+   "label": "XGBoost on summaries",
+   "long": "xxgb_305be128",
+   "error": 18.239256324042476
+  },
+  {
+   "id": "ref",
+   "label": "Previous final",
+   "long": "Previous final",
+   "error": 18.926629023235
+  },
+  {
+   "id": "baseline",
+   "label": "Baseline",
+   "long": "Baseline",
+   "error": 24.036056821890526
+  }
+ ],
+ "history": [
+  {
+   "t": 1796236282.9529078,
+   "error": 17.960768526185756,
+   "label": "w_age"
+  },
+  {
+   "t": 1796249778.9559534,
+   "error": 17.54734727963084,
+   "label": "xseq_31fc9fdd"
+  },
+  {
+   "t": 1796258223.3248415,
+   "error": 17.379847446630613,
+   "label": "xwnet_1760a817"
+  },
+  {
+   "t": 1796276177.4623196,
+   "error": 16.782383289632456,
+   "label": "team of 8"
+  }
+ ],
+ "baselineValidation": 24.036056821890526,
+ "now": null,
+ "tiles": {
+  "best": {
+   "label": "Weighted average of 8 models",
+   "error": 15.950905974897932
+  },
+  "ref": {
+   "label": "Previous final model",
+   "error": 17.89731037445305
+  },
+  "baseline": {
+   "label": "Original baseline",
+   "error": 21.666276931762695
+  }
+ },
+ "plan": {
+  "steps": [
+   {
+    "name": "Engine age",
+    "state": "done"
+   },
+   {
+    "name": "Searches",
+    "state": "done"
+   },
+   {
+    "name": "Combination",
+    "state": "done"
+   },
+   {
+    "name": "Confirmation",
+    "state": "done"
+   },
+   {
+    "name": "Final test",
+    "state": "done"
+   },
+   {
+    "name": "Report",
+    "state": "done"
+   }
+  ]
+ }
+}

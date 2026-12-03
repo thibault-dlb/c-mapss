@@ -68,7 +68,7 @@
       `<svg class="ring" viewBox="0 0 130 130" role="img" aria-label="improvement over baseline"><circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--line)" stroke-width="13"/>` +
       `<circle cx="65" cy="65" r="${R}" fill="none" stroke="var(--best)" stroke-width="13" stroke-linecap="round" stroke-dasharray="${C * gain} ${C}" transform="rotate(-90 65 65)"/>` +
       `<text class="val" x="65" y="67" text-anchor="middle" style="font-size:24px">−${Math.round(100 * gain)}%</text><text x="65" y="84" text-anchor="middle" style="font-size:10px">vs baseline</text></svg>` +
-      `<div class="pair"><div><b>${t.ref ? f1(t.ref.error) : "–"}</b><span class="unit">yesterday</span></div><div><b>${f1(t.baseline.error)}</b><span class="unit">baseline</span></div></div>`;
+      `<div class="pair"><div><b>${t.ref ? f1(t.ref.error) : "–"}</b><span class="unit">previous</span></div><div><b>${f1(t.baseline.error)}</b><span class="unit">baseline</span></div></div>`;
   }
 
   function timeline(d) {

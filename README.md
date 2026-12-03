@@ -98,7 +98,7 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `docs/amelioration2.md`, `scripts/campaign2.py`, `search2.py`, `select2.py` | Deuxième campagne : protocole, résultats ; banc d'essai, recherche de réglages, choix du mélange, lecture du test |
 | `cmapss/traj.py`, `wnet.py`, `seqnet.py`, `tab.py`, `similarity.py`, `ensemble.py`, `memory.py` | Trajectoires à plat et mesure de validation ; réseau à fenêtres ; modèles sur toute la vie ; modèles sur résumés ; pistes écartées ; surveillance de la mémoire |
 | `docs/campagne2_*.json` | Réglages du modèle final, liste fermée écrite avant le test, résultat du test |
-| `scripts/dashboard.py`, `viz/dashboard/` | Tableau de bord des essais de la première campagne (anglais) |
+| `scripts/dashboard.py`, `tableau2.py`, `viz/dashboard/` | Tableau de bord (anglais) : résultat de la deuxième campagne, figé dans `docs/campagne2_tableau.json` |
 | `scripts/graphe_erreur.py`, `reports/figures/erreur_selon_vols_restants.png` | Erreur moyenne selon les vols restants |
 | `reports/C-MAPSS_report.pdf` | **Rapport non technique en anglais** (10 pages) ; source `reports/report/report.html`, figures et PDF refaits par `scripts/report_pdf.py` (impression avec Microsoft Edge) |
 | `tests/` | Tests `pytest` (ceux du GPU sont ignorés sans CUDA) |

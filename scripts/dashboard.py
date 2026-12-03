@@ -277,12 +277,21 @@ def build():
             "tiles": measured or tiles, "baselineValidation": pick["baseline"]["error"]}
 
 
+def latest():
+    """Le résultat de la deuxième campagne s'il est figé (scripts/tableau2.py), sinon la première en direct."""
+    snapshot = ROOT / "docs" / "campagne2_tableau.json"
+    ui = max(f.stat().st_mtime for f in (VIZ / "dashboard").glob("*.*"))
+    if snapshot.exists():
+        return {**json.loads(snapshot.read_text(encoding="utf-8")), "ui": ui}
+    return build()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path.split("?")[0] != "/dashboard/data.json":
             return super().do_GET()
         try:
-            body, code = json.dumps(build()).encode("utf-8"), 200
+            body, code = json.dumps(latest()).encode("utf-8"), 200
         except Exception as err:                              # a file being written: the page retries a few seconds later
             body, code = json.dumps({"error": str(err)}).encode("utf-8"), 503
         self.send_response(code)
