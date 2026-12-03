@@ -15,6 +15,7 @@ import time
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+from .gravite import torch_gravity, xgb_objective
 from .data import SENSORS_KEPT, SETTINGS
 from .loader import DELTA_FEATURES
 from .traj import AGE_SCALE
@@ -118,6 +119,9 @@ def fit_predict(Xtr, ytr, Xva, learner, params, seed=0, weight=None, device="cud
         predict = m.predict
     elif learner == "xgb":
         import xgboost as xgb
+        if p.pop("loss", None) == "grav":
+            grav = {k: p.pop("grav_" + k) for k in ("h", "c", "late", "floor") if "grav_" + k in p}
+            p.update(objective=xgb_objective(np.asarray(ytr, np.float64), **grav), base_score=40.0)
         m = xgb.XGBRegressor(random_state=seed, device=device, tree_method="hist", **p)
         m.fit(Xtr, ytr, sample_weight=weight)
         booster = m.get_booster()
@@ -196,7 +200,13 @@ def _fit_mlp(Xtr, ytr, p, seed, weight, device, offset_col):
             x = ((x - mu) / sd).clamp(-clip, clip)
             if noise > 0:
                 x = x + noise * torch.randn_like(x)
-            e = (model(x).squeeze(1) - y[i]) ** 2
+            out = model(x).squeeze(1)
+            if p.get("loss") == "grav":
+                e = torch_gravity(out * cap, y[i] * cap, p.get("grav_h", 20.0), p.get("grav_c", 10.0), p.get("grav_late", 2.0),
+                                  p.get("grav_floor", 0.0))
+                e = e + p.get("grav_mix", 0.0) * (out - y[i]) ** 2
+            else:
+                e = (out - y[i]) ** 2
             loss = (e if w is None else e * w[i]).mean()
             opt.zero_grad(set_to_none=True)
             loss.backward()

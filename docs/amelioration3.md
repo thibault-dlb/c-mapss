@@ -1,0 +1,53 @@
+# Troisième campagne : une note où la précision compte surtout près de la panne (à partir du 2026-12-03, 11 h 40)
+
+Demande de l'utilisateur : « plus on se rapproche de la fin de vie d'un moteur, plus la précision compte. […] quand on dit que le moteur a genre 150 vols restants, alors qu'en réalité il en reste 200, on s'en fout un peu […]. Mais s'il lui en reste 3 et qu'on dit 5, là ça va être très grave. Ou s'il lui en reste 5 et qu'on dit 3, ça va être grave aussi, mais un peu moins. » Carte blanche pour utiliser le PC et entraîner. Les trois choix de réglage ont été laissés à Claude (facteur 2 pour « trop annoncé » accepté par l'utilisateur).
+
+## La note (fixée ici, avant tout calcul)
+
+Pour une annonce `P` quand il reste réellement `R` vols (`P` négatif ramené à 0) :
+
+    gravité = côté × importance × ((P − R) / (R + 10))²
+    importance = 1 / (1 + (m / 20)²),   m = min(R, P)
+    côté = 2 si P > R (trop annoncé), 1 sinon
+
+- L'erreur est rapportée aux vols restants (+10 pour ne pas diviser par presque zéro).
+- L'importance est divisée par deux à 20 vols de la panne. Elle regarde **le plus proche de la panne entre la réalité et l'annonce** : sans cela, annoncer 10 à un moteur qui en a encore 200 serait presque gratuit.
+- Trop annoncer compte double.
+
+**Note d'un modèle = 100 × racine de la gravité moyenne** (plus petit = meilleur).
+
+| Réel → annoncé | 200 → 150 | 5 → 3 | 50 → 70 | 50 → 30 | 3 → 5 | 200 → 10 | 5 → 50 |
+|---|---|---|---|---|---|---|---|
+| Gravité (3 → 5 = 100) | 2 | 38 | 66 | 74 | 100 | 1 415 | 36 600 |
+
+**En validation** : cycles à partir du 30e dont la vraie RUL est entre **0** et 195 (les derniers vols comptent, contrairement à la mesure précédente qui commençait à 6) ; chaque moteur pèse autant ; moyenne des 5 plis. **Au test** : une annonce par moteur ; le test ne descend pas sous 6 vols restants.
+
+**Chiffres lisibles suivis à côté** : écart moyen quand il reste 20 vols ou moins ; part des cas à 30 vols ou moins annoncés avec plus de 10 vols de trop ; part des fausses alertes (plus de 100 vols restants, moins de 30 annoncés) ; RMSE habituel (RUL 6 à 195).
+
+## Protocole (fixé avant le premier calcul)
+
+- Tri sur le découpage A ; confirmation sur B et C ; **le test sera lu une seule fois à la fin**, avec une liste fermée et une règle écrites avant. Ce sera sa quatrième lecture. Il n'a jamais été mesuré avec cette note.
+- Référence : le modèle officiel (mélange de 8, 15,95 de RMSE).
+- Avant d'entraîner quoi que ce soit : mesurer la référence, puis la **recaler** (corriger ses annonces par une fonction croissante, apprise à pli exclu). De nouveaux entraînements ne valent la peine que s'ils battent la référence recalée.
+- **Règle d'adoption** : un modèle « fin de vie » n'est retenu que s'il baisse la note d'au moins 10 % par rapport au modèle officiel sur B et sur C, avec un intervalle à 95 % de l'écart entièrement favorable, et s'il reste meilleur au test avec la même condition d'intervalle. Le modèle officiel reste la référence en RMSE : on aurait alors deux modèles, un par usage.
+
+## Résultats
+
+### 1. Référence (2026-12-03, 11 h 50), avant tout entraînement
+
+| Note A (plus petit = meilleur) | A | B | C (découpages) |
+|---|---|---|---|
+| modèle officiel (mélange de 8) | 12,19 | 12,23 | 12,61 |
+| version 2, reconstituée | 12,36 | 12,33 | 12,71 |
+| modèle officiel recalé | 8,88 | 8,94 | 9,23 |
+
+Les cycles où il reste 5 vols ou moins portent 59 % de la note A du modèle officiel ; à 3 vols réels, son annonce médiane est 5,4.
+
+### 2. Décisions de l'utilisateur (2026-12-03, midi), avant les entraînements
+
+- **Deux versions menées en parallèle.** **Note A** : celle définie plus haut, en suivant à part les cycles à 5 vols ou moins. **Note B (« plancher à 5 »)** : avant de calculer la gravité, tout nombre inférieur à 5, réel ou annoncé, est remplacé par 5. En dessous de 5 vols la décision est la même (maintenance tout de suite) ; annoncer davantage reste une faute. Les cas à 5 vols ou moins ne sont **pas** retirés.
+- **Chiffres suivis** : pour A, l'écart moyen à 5 vols ou moins ; pour B, la part des moteurs à 5 vols ou moins annoncés à plus de 5 (« maintenances urgentes ratées ») ; pour les deux, les chiffres lisibles de la section « La note » et la zone de 6 à 30 vols.
+- **Objectif élargi** : savoir **jusqu'où on peut aller**. En plus des modèles : courbe d'apprentissage (la note quand on retire des moteurs), ressemblance des erreurs entre modèles de familles différentes, et erreur selon les vols restants.
+- L'oral est passé et le rapport envoyé : **le diaporama n'est plus mis à jour** ; le rapport le sera à la fin et peut dépasser 10 pages.
+- Carte blanche pour le PC et les entraînements ; notification aux jalons ; les questions sous forme de choix multiples.
+- La règle d'adoption et le protocole (test lu une seule fois, pour les deux versions à la fois) restent ceux écrits plus haut.

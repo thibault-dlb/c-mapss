@@ -12,6 +12,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from .gravite import torch_gravity
 from .train import _Ema, set_seed
 from .traj import eval_mask, row_weights
 from .windows import WINDOW
@@ -42,6 +43,12 @@ class SeqConfig:
     age_noise: float = 0.0       # écart-type d'un décalage de l'âge, par moteur
     engine_weight: float = 0.5   # 0 : chaque cycle pèse autant ; 1 : chaque moteur pèse autant
     clip: float = 1.0
+    loss: str = "mse"             # "grav" : la faute est la gravité (cmapss.gravite)
+    grav_h: float = 20.0         # grav : réglages à l'entraînement (la note, elle, ne change pas)
+    grav_c: float = 10.0
+    grav_late: float = 2.0
+    grav_mix: float = 0.0        # grav : part de l'erreur au carré ajoutée
+    grav_floor: float = 0.0      # grav : plancher (note B : 5)
     seed: int = 0
 
 
@@ -249,7 +256,13 @@ def train(tab, engines, cfg, device="cuda", val=None, log=None):
             n = m.sum(1, keepdim=True)
             w = m * (n.mean() / n) ** cfg.engine_weight
             y = torch.clamp(rul, max=float(cfg.cap)) / cfg.cap
-            loss = ((out - y) ** 2 * w).sum() / w.sum()
+            if cfg.loss == "grav":
+                err = torch_gravity(out * cfg.cap, y * cfg.cap, cfg.grav_h, cfg.grav_c, cfg.grav_late, cfg.grav_floor)
+                if cfg.grav_mix > 0:
+                    err = err + cfg.grav_mix * (out - y) ** 2
+            else:
+                err = (out - y) ** 2
+            loss = (err * w).sum() / w.sum()
             if cfg.lam > 0:
                 bce = nn.functional.binary_cross_entropy_with_logits(
                     logit, regime[e].unsqueeze(1).expand_as(logit), reduction="none")

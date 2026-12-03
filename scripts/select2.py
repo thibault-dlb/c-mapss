@@ -54,7 +54,7 @@ class Judge:
     def take(self, pred):
         return pred[self.rows][self.order].astype(np.float32)
 
-    def rmse(self, P):
+    def error(self, P):
         """P : (mélanges, lignes). Renvoie l'erreur de chacun."""
         e = (P - self.y) ** 2 * self.w
         return np.mean([np.sqrt(e[:, self.cut[k]:self.cut[k + 1]].sum(1)) for k in range(N_FOLDS)], axis=0)
@@ -63,7 +63,7 @@ class Judge:
 def greedy(judge, P, allowed, rounds):
     total, picks, history = np.zeros(P.shape[1], np.float32), [], []
     for r in range(1, rounds + 1):
-        scores = np.concatenate([judge.rmse((total + P[allowed[i:i + 32]]) / r) for i in range(0, len(allowed), 32)])
+        scores = np.concatenate([judge.error((total + P[allowed[i:i + 32]]) / r) for i in range(0, len(allowed), 32)])
         j = int(allowed[int(np.argmin(scores))])
         picks.append(j)
         total += P[j]
@@ -91,7 +91,7 @@ def select(split="A", top=120, rounds=24, bags=30, share=0.5, seed=0, quiet=Fals
         print(f"{len(runs)} essais complets sur {split}, {len(keep)} candidats ; meilleur seul : {keep[0]} {runs[keep[0]][0]:.3f}")
         print(f"gloutonne simple : {plain_rmse:.3f} avec " + ", ".join(
             f"{keep[j]}×{plain.count(j)}" for j in sorted(set(plain), key=plain.count, reverse=True)))
-        print(f"moyenne de {bags} sélections : {float(judge.rmse(blend[None])[0]):.3f} ; poids principaux :")
+        print(f"moyenne de {bags} sélections : {float(judge.error(blend[None])[0]):.3f} ; poids principaux :")
         for j in np.argsort(-weight)[:15]:
             if weight[j] > 0:
                 print(f"   {weight[j]:.3f}  {keep[j]:<24} {runs[keep[j]][0]:.3f}")

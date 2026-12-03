@@ -1,4 +1,4 @@
-"""Fige ce que le tableau de bord montre de la deuxième campagne, dans docs/campagne2_tableau.json.
+r"""Fige ce que le tableau de bord montre de la deuxième campagne, dans docs/campagne2_tableau.json.
 
     .\.venv\Scripts\python.exe scripts\tableau2.py
 

@@ -13,6 +13,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from .gravite import torch_gravity
 from .model import ModelConfig, build_model, n_params
 from .train import _Ema, set_seed
 from .traj import eval_mask, row_weights
@@ -45,6 +46,12 @@ class WNetConfig:
     mixup: float = 0.0           # > 0 : mélange deux à deux des fenêtres et de leurs RUL (loi bêta de paramètre `mixup`)
     engine_alpha: float = 0.0
     late_weight: float = 1.0
+    loss: str = "mse"             # "grav" : la faute est la gravité (cmapss.gravite)
+    grav_h: float = 20.0         # grav : réglages à l'entraînement (la note, elle, ne change pas)
+    grav_c: float = 10.0
+    grav_late: float = 2.0
+    grav_mix: float = 0.0        # grav : part de l'erreur au carré ajoutée
+    grav_floor: float = 0.0      # grav : plancher (note B : 5)
     huber: float = 0.0
     clip: float = 1.0
     seed: int = 0
@@ -108,6 +115,10 @@ def _loss(cfg, out, rul, logit, regime, weight, centers):
         width = centers[1] - centers[0]
         target = torch.softmax(-0.5 * ((centers.unsqueeze(0) - rul.unsqueeze(1)) / (cfg.sigma * width)) ** 2, dim=1)
         e = -(target * torch.log_softmax(out, dim=1)).sum(1)
+    elif cfg.loss == "grav":
+        e = torch_gravity(out * cfg.cap, rul, cfg.grav_h, cfg.grav_c, cfg.grav_late, cfg.grav_floor)
+        if cfg.grav_mix > 0:
+            e = e + cfg.grav_mix * (out - rul / cfg.cap) ** 2
     else:
         d = out - rul / cfg.cap
         e = d ** 2
