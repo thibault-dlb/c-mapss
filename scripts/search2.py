@@ -47,6 +47,8 @@ SPACES = {
         "channel_drop": [0.0, 0.0, 0.05, 0.15], "age_noise": [0.0, 0.0, 0.05, 0.15],
     },
 }
+SPACES["attn"] = {**SPACES["seq"], "body": ["attn"], "hidden": [24, 32, 48, 64, 96], "layers": [1, 2, 3],
+                  "lr": [0.0005, 0.001, 0.002, 0.004]}
 # Familles « en tableau » : l'espace mêle réglages de la méthode (`params.`) et préparation des variables
 _TAB = {"cap": [135, 150, 165, 180], "alpha": [0.0, 0.0, 0.5, 1.0],
         "spans": [[10, 30, 60, 120], [10, 30, 60, 120], [5, 15, 40, 100], [10, 30, 60, 120, 200], [20, 60, 160], [15, 50]],
@@ -74,6 +76,14 @@ SPACES["mlp"] = {**_TAB, "params.width": [128, 256, 384], "params.depth": [1, 2,
 TAB_DEFAULTS = {"mlp": {"width": 256, "depth": 3, "dropout": 0.2, "epochs": 20, "lr": 0.002, "batch": 1024, "cap": 160,
                         "bias_noise": 0.0, "input_noise": 0.05, "clip_z": 8.0, "weight_decay": 0.05, "ema": 0.995},
                 "cat": {"random_strength": 1.0}}
+
+
+# Deuxième tour : les meilleurs réglages du premier touchaient ces bords de grille
+WIDER = {"wnet": {"lr": [0.0005], "input_noise": [0.3, 0.4], "engine_alpha": [1.0]},
+         "seq": {"epochs": [350], "batch": [6], "kernel": [2]},
+         "mlp": {"params.lr": [0.008], "params.depth": [5, 6], "params.width": [512, 768], "params.bias_noise": [0.3, 0.4],
+                 "params.input_noise": [0.5], "params.clip_z": [2.5, 3.0], "params.weight_decay": [0.001, 0.003],
+                 "params.dropout": [0.0, 0.05]}}
 
 
 def get(spec, key):
@@ -171,8 +181,11 @@ def say(text):
     print(f"{time.strftime('%H:%M')} {text}", flush=True)
 
 
-def search(family, start, minutes, folds, population, elite, device, seed, top):
-    space = SPACES[family]
+def search(family, start, minutes, folds, population, elite, device, seed, top, wider=False):
+    space = dict(SPACES[family])
+    if wider:
+        for key, values in WIDER[family].items():
+            space[key] = space[key] + values
     exps = c2.experiments()
     base = [clone(exps[n]) for n in start]
     store = c2.OUT / "exps" / f"search_{family}.json"
@@ -256,10 +269,11 @@ def main():
     ap.add_argument("--elite", type=int, default=8)
     ap.add_argument("--top", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--wider", action="store_true", help="grille élargie (deuxième tour)")
     ap.add_argument("--device", default="cuda")
     a = ap.parse_args()
     search(a.family, a.start.split(","), a.minutes, [int(x) for x in a.folds.split(",")], a.population, a.elite,
-           a.device, a.seed, a.top)
+           a.device, a.seed, a.top, a.wider)
 
 
 if __name__ == "__main__":

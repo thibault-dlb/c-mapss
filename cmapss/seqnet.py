@@ -21,10 +21,10 @@ from .wnet import input_columns
 @dataclass
 class SeqConfig:
     inputs: str = "base+delta+age"
-    body: str = "gru"            # "gru" : convolutions causales puis GRU ; "tcn" : convolutions causales dilatées
+    body: str = "gru"            # après des convolutions causales : "gru", "tcn" (convolutions dilatées) ou "attn"
     channels: int = 48
     hidden: int = 48
-    layers: int = 1              # couches de GRU
+    layers: int = 1              # couches de GRU, ou blocs d'attention
     kernel: int = 5
     blocks: int = 6              # blocs dilatés (tcn) : dilatations 1, 2, 4...
     dropout: float = 0.1
@@ -61,6 +61,27 @@ class _Causal(nn.Module):
         return self.drop(nn.functional.gelu(self.norm(x))).transpose(1, 2)
 
 
+class _Attend(nn.Module):
+    """Attention causale (chaque cycle regarde tout son passé), puis une petite couche par cycle, avec raccourcis.
+    La position n'est connue que par l'âge, donné en entrée."""
+
+    def __init__(self, width, dropout, heads=4):
+        super().__init__()
+        self.heads = heads
+        self.norm_a, self.norm_f = nn.LayerNorm(width), nn.LayerNorm(width)
+        self.qkv, self.proj = nn.Linear(width, 3 * width), nn.Linear(width, width)
+        self.ff = nn.Sequential(nn.Linear(width, 2 * width), nn.GELU(), nn.Dropout(dropout), nn.Linear(2 * width, width))
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, h):                                       # (lot, temps, largeur)
+        n, steps, width = h.shape
+        q, k, v = self.qkv(self.norm_a(h)).view(n, steps, 3, self.heads, width // self.heads).permute(2, 0, 3, 1, 4)
+        # le remplissage est à la fin de chaque moteur : l'attention causale ne le voit jamais depuis un vrai cycle
+        a = nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True)
+        h = h + self.drop(self.proj(a.transpose(1, 2).reshape(n, steps, width)))
+        return h + self.drop(self.ff(self.norm_f(h)))
+
+
 class SeqNet(nn.Module):
     def __init__(self, n_features, cfg):
         super().__init__()
@@ -70,12 +91,20 @@ class SeqNet(nn.Module):
             self.stem = _Causal(n_features, c, cfg.kernel, 1, cfg.dropout)
             self.res = nn.ModuleList(_Causal(c, c, cfg.kernel, 2 ** i, cfg.dropout) for i in range(cfg.blocks))
             width = c
-        else:
+        elif cfg.body == "attn":
+            self.stem = nn.Sequential(_Causal(n_features, c, cfg.kernel, 1, cfg.dropout),
+                                      _Causal(c, c, cfg.kernel, 2, cfg.dropout))
+            self.lift = nn.Linear(c, cfg.hidden)
+            self.att = nn.Sequential(*[_Attend(cfg.hidden, cfg.dropout) for _ in range(cfg.layers)])
+            width = cfg.hidden + c
+        elif cfg.body == "gru":
             self.stem = nn.Sequential(_Causal(n_features, c, cfg.kernel, 1, cfg.dropout),
                                       _Causal(c, c, cfg.kernel, 2, cfg.dropout))
             self.gru = nn.GRU(c, cfg.hidden, num_layers=cfg.layers, batch_first=True,
                               dropout=cfg.dropout if cfg.layers > 1 else 0.0)
             width = cfg.hidden + c
+        else:
+            raise ValueError(f"corps inconnu : {cfg.body}")
         self.head = nn.Sequential(nn.Linear(width, cfg.hidden), nn.GELU(), nn.Dropout(cfg.dropout))
         self.out_rul = nn.Linear(cfg.hidden, 1)
         self.out_regime = nn.Linear(cfg.hidden, 1)
@@ -88,7 +117,8 @@ class SeqNet(nn.Module):
             h = a.transpose(1, 2)
         else:
             a = a.transpose(1, 2)
-            h = torch.cat([self.gru(a)[0], a], dim=2)
+            memory = self.att(self.lift(a)) if self.kind == "attn" else self.gru(a)[0]
+            h = torch.cat([memory, a], dim=2)
         h = self.head(h)
         return self.out_rul(h).squeeze(-1), self.out_regime(h).squeeze(-1)
 

@@ -80,6 +80,9 @@ EXPS = {
     "s_gru_noage": s(inputs="base+delta"),
     # le modèle séquentiel progressait encore à 60 passages
     "s_gru_e120": s(epochs=120), "s_gru_e220": s(epochs=220), "s_tcn_e150": s(body="tcn", epochs=150),
+    # attention causale sur toute la vie
+    "s_attn": s(body="attn", epochs=100, hidden=64, layers=2, kernel=3, dropout=0.2, lr=2e-3),
+    "s_attn_b12": s(body="attn", epochs=150, hidden=48, layers=1, kernel=3, dropout=0.2, lr=3e-3, batch=12),
     # par ressemblance
     "r_base": sim(),
     "r_k30": sim(k=30), "r_k300": sim(k=300), "r_l30": sim(length=30), "r_l120": sim(length=120, stride=5),

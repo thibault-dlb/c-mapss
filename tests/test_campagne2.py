@@ -77,7 +77,7 @@ def test_variables_sans_regard_vers_l_avenir():
 def test_modele_sequentiel_causal():
     """La prédiction au cycle t ne dépend pas des cycles suivants."""
     torch.manual_seed(0)
-    for body in ("gru", "tcn"):
+    for body in ("gru", "tcn", "attn"):
         m = SeqNet(5, SeqConfig(body=body, channels=8, hidden=8, blocks=3)).eval()
         x = torch.randn(1, 80, 5)
         with torch.no_grad():
