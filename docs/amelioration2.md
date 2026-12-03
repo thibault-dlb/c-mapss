@@ -152,3 +152,14 @@ Le gain de la première version est un **piège** : en n'apprenant que sur les c
 51 réglages sur les plis 0 et 1 (60 minutes), les 6 meilleurs refaits sur les 5 plis. Aucun échec. Meilleur : **18,24** (départ : 18,55), avec des fenêtres de statistiques plus courtes (5, 15, 40, 100 vols), un plafond de 165 et un pas d'apprentissage de 0,005. Mélange à 57 modèles : 16,81, soit aucun gain visible (−0,005).
 
 Les arbres ont peu de poids dans le mélange et leurs réglages le font à peine bouger : les recherches prévues sur CatBoost et LightGBM passent après les réseaux.
+
+### 10. Nouveau modèle : attention causale sur toute la vie (2026-12-03, 4 h 30 à 6 h 35)
+
+Même principe que le modèle séquentiel, mais chaque vol peut regarder directement n'importe quel vol passé du moteur. 53 réglages sur les plis 0 et 1 (100 minutes), 8 refaits sur les 5 plis, aucun échec. Carte graphique très peu sollicitée.
+
+| | RMSE, 5 plis |
+|---|---|
+| premier réglage non cherché | 18,07 |
+| meilleur réglage (`xattn_da200cd8` : 150 passages, 1 bloc, 48 états, bruit 0,3) | **17,91** |
+
+Seul, il reste derrière le réseau à fenêtres (17,38) et le séquentiel à convolutions (17,55). Dans le mélange il apporte une variété utile : **16,81 → 16,78** (écart moyen 11,1 vols ; moyenne de 30 sélections : 16,80), avec 65 modèles.
