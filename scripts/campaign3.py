@@ -78,8 +78,7 @@ def curve_report(split="A"):
     from cmapss.traj import folds_of
     per_fold = len(folds_of(split)) * 4 / 5
     for version, floor in g.NOTES.items():
-        print(f"
-Courbe d'apprentissage, note {version} (annonces recalées)")
+        print(f"\nCourbe d'apprentissage, note {version} (annonces recalées)")
         print(f"{'modèle':<8}" + "".join(f"{round(f * per_fold):>9}" for f in (*FRACTIONS, 1.0)) + "   moteurs appris")
         table = []
         for key, name in CURVE.items():
