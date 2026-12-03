@@ -199,3 +199,29 @@ Deux modèles du mélange glouton complet ont été retirés parce qu'ils coûta
 Le meilleur modèle seul confirme aussi (B : 17,57 ; C : 17,58) et reste derrière le mélange.
 
 **Le point 1 de la règle est tenu.** L'optimisme dû au choix sur A est petit (environ 0,07), malgré plusieurs centaines de réglages essayés. Suite : entraînement final sur tous les moteurs (5 graines), puis lecture unique du test.
+
+### 13. Lecture unique du test (2026-12-03, 8 h 23)
+
+40 modèles finals (8 modèles × 5 graines) entraînés sur les 709 moteurs, puis une seule lecture, avec la liste fermée de la section 11. Détail complet : `campagne2_resultat_test.json`.
+
+| Prédictions brutes, RMSE | FD001 | FD002 | FD003 | FD004 | Total | Score PHM08 | Biais | Écart moyen / médian |
+|---|---|---|---|---|---|---|---|---|
+| ancien modèle final (campagne 1) | 14,30 | 19,14 | 15,94 | 18,59 | 17,90 | 5 998 | +0,7 | 12,2 / 7,1 |
+| meilleur modèle seul | 15,00 | 17,71 | 14,74 | 16,10 | 16,38 | 6 056 | +1,0 | 10,5 / 5,6 |
+| **mélange de 8 modèles** | **13,89** | **17,57** | **13,38** | **15,91** | **15,95** | **4 852** | **+0,8** | **10,2 / 5,0** |
+
+Écart du mélange avec l'ancien modèle, sur les mêmes 707 moteurs : **−1,95 [IC 95 % : −2,52 ; −1,43]**. Avec les prédictions plafonnées par jeu (information tirée du test) : 15,77 contre 17,76.
+
+| RUL réelle | 6-25 | 26-45 | 46-65 | 66-85 | 86-105 | 106-125 | 126-145 | 146-195 |
+|---|---|---|---|---|---|---|---|---|
+| Moteurs | 143 | 69 | 69 | 83 | 103 | 90 | 64 | 86 |
+| Écart moyen, ancien | 2,5 | 4,1 | 8,1 | 14,3 | 15,7 | 17,4 | 12,1 | 26,8 |
+| Écart moyen, nouveau | **2,0** | **2,8** | **5,0** | **10,8** | **13,4** | **16,4** | **11,3** | **22,6** |
+
+Moteurs urgents (157 à moins de 30 vols) : 152 annoncés à moins de 30 vols (avant : 149), 157 à moins de 45, aucune fausse alerte, pire surestimation +13 vols (avant : +17).
+
+**La règle est tenue sur ses deux points : le mélange de 8 modèles devient le résultat officiel du projet.**
+
+Réserves : c'est la troisième lecture du test (les deux premières les 2026-12-01 et 2026-12-02) ; l'entrée « âge » suppose que l'historique commence au premier vol du moteur ; le système est bien plus lourd que le précédent (8 modèles × 5 graines).
+
+Refaire : `scripts/campaign2.py final --list docs/campagne2_liste_test.json --seeds 0,1,2,3,4`, puis `scripts/campaign2.py test-report --list docs/campagne2_liste_test.json`.
