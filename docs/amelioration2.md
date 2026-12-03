@@ -99,3 +99,24 @@ Les colonnes « RUL » donnent l'écart moyen en valeur absolue sur ces plages. 
 Comme attendu pour le meilleur d'un grand nombre d'essais, le gain mesuré sur 2 plis fond en partie sur 5 (GRU ci-dessus : −0,57 puis −0,35).
 
 Avec ces modèles (35 au total), le meilleur mélange descend à **16,90** (écart moyen 11,2 vols ; moyenne de 30 sélections : 16,94).
+
+### 6. Recherche de réglages : réseau à fenêtres avec l'âge (terminée le 2026-12-03 vers 1 h 50)
+
+139 réglages différents essayés sur les plis 0 et 1 (120 minutes), puis les 8 meilleurs refaits sur les 5 plis. Un seul échec : un réglage trop gros pour la carte graphique, retenté quatre fois sans succès puis laissé de côté. La mémoire du PC est restée stable (environ 3,3 Go pour le processus, 9,5 Go libres).
+
+| Modèle | RMSE, plis 0 et 1 | RMSE, 5 plis |
+|---|---|---|
+| départ : réseau à fenêtres avec l'âge, 4 passages | 17,13 | 17,96 |
+| meilleur réglage trouvé | 16,33 | **17,38** |
+
+Le meilleur réglage (`xwnet_1760a817`) change, par rapport au départ : 6 passages au lieu de 4, un pas d'apprentissage trois fois plus petit (0,001), un étirement aléatoire du temps (0,2), du bruit ajouté aux entrées (0,2) et un poids qui rééquilibre les moteurs courts et longs (0,5). Les 8 finalistes partagent l'étirement du temps et ce rééquilibrage, et gardent l'âge en entrée.
+
+Avec ces modèles (43 au total), le mélange sur le découpage A :
+
+| | RMSE | Écart moyen (vols) | RUL 6-125 | RUL 6-65 | RUL 6-25 |
+|---|---|---|---|---|---|
+| ancien modèle final reconstitué | 18,93 | 13,4 | 10,2 | 5,5 | 2,9 |
+| meilleur modèle seul | 17,38 | 11,7 | 8,8 | 4,1 | 2,8 |
+| meilleur mélange (sélection gloutonne) | **16,82** | **11,2** | 8,2 | 3,7 | 2,5 |
+
+Moyenne de 30 sélections : 16,86. Le meilleur modèle seul progresse beaucoup (−0,58), le mélange beaucoup moins (16,90 → 16,82) : il tirait déjà une partie de ce gain de la variété des modèles. Chiffres toujours **non confirmés** sur B et C ; test non lu.
