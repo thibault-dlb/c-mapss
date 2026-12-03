@@ -49,6 +49,57 @@ def declare():
     print(f"{len(out)} essais écrits dans {f}")
 
 
+# Courbe d'apprentissage : les meilleurs réglages, avec une partie seulement des moteurs d'entraînement
+CURVE = {"xgb": "xxgbga_06e420f1", "mlp": "xmlpga_66095725", "wnet": "xwnetga_2cdff934", "seq": "ga_seq"}
+FRACTIONS = (0.125, 0.25, 0.5, 0.75)
+
+
+def curve_specs():
+    """Le nombre de pas d'apprentissage est gardé : moins de moteurs, donc plus de passages."""
+    base, out = c2.experiments(), {}
+    for key, name in CURVE.items():
+        for f in FRACTIONS:
+            spec = json.loads(json.dumps(base[name]))
+            spec["fraction"] = f
+            if spec["kind"] == "wnet":
+                horizon = spec.get("horizon", 0) or spec["epochs"]
+                spec.update(epochs=round(spec["epochs"] / f), horizon=round(horizon / f))
+            elif spec["kind"] == "seq":
+                spec["epochs"] = round(spec.get("epochs", 60) / f)
+            elif spec["learner"] == "mlp":
+                spec["params"]["epochs"] = round(spec["params"].get("epochs", 20) / f)
+            out[f"c_{key}_{round(1000 * f)}"] = spec
+    return out
+
+
+def curve_report(split="A"):
+    """La note recalée selon le nombre de moteurs appris, et la loi a + b·n^(-c) ajustée (a : avec une infinité de moteurs)."""
+    from scipy.optimize import curve_fit
+    from cmapss.traj import folds_of
+    per_fold = len(folds_of(split)) * 4 / 5
+    for version, floor in g.NOTES.items():
+        print(f"
+Courbe d'apprentissage, note {version} (annonces recalées)")
+        print(f"{'modèle':<8}" + "".join(f"{round(f * per_fold):>9}" for f in (*FRACTIONS, 1.0)) + "   moteurs appris")
+        table = []
+        for key, name in CURVE.items():
+            names = [f"c_{key}_{round(1000 * f)}" for f in FRACTIONS] + [name]
+            preds = [c2.oof(n, split) for n in names]
+            if any(v is None for v in preds):
+                print(f"{key:<8} incomplet")
+                continue
+            notes = [g.measure(g.recalibrate(v, split, floor), split, floor=floor)["note"] for v in preds]
+            table.append(notes)
+            print(f"{key:<8}" + "".join(f"{x:>9.2f}" for x in notes))
+        n = np.array([f * per_fold for f in (*FRACTIONS, 1.0)])
+        mean = np.mean(table, axis=0)
+        print(f"{'moyenne':<8}" + "".join(f"{x:>9.2f}" for x in mean))
+        law = lambda x, a, b, c: a + b * x ** (-c)
+        (a, b, c), cov = curve_fit(law, n, mean, p0=(mean[-1] * 0.8, 50.0, 0.5), bounds=([0, 0, 0.1], [mean[-1], 1e4, 2.0]))
+        print(f"loi ajustée : note = {a:.2f} + {b:.1f} × n^(-{c:.2f}) ; avec 2 fois plus de moteurs : {law(2 * n[-1], a, b, c):.2f} ; "
+              f"10 fois plus : {law(10 * n[-1], a, b, c):.2f} ; infinité : {a:.2f} (écart-type {np.sqrt(cov[0, 0]):.2f})")
+
+
 def official(split):
     weights = json.loads((ROOT / "docs" / "campagne2_liste_test.json").read_text(encoding="utf-8"))[OFFICIAL]
     parts = {n: c2.oof(n, split) for n in weights}
@@ -77,7 +128,7 @@ def header(split, version):
 def greedy(split, floor=0.0, rounds=24, names=None):
     """Mélange glouton qui minimise la note parmi les essais complets. Renvoie ({essai: parts}, prédictions)."""
     runs = select2.complete(split)
-    names = sorted(runs if names is None else names)
+    names = sorted(n for n in (runs if names is None else names) if not n.startswith("c_"))
     judge = g.Judge(split, floor)
     P = np.stack([judge.take(runs[n][1]) for n in names])
     picks, _ = select2.greedy(judge, P, np.arange(len(names)), rounds)
@@ -115,13 +166,19 @@ def referee(split, versions, size=12):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["report", "declare", "arbitre"])
+    ap.add_argument("action", choices=["report", "declare", "arbitre", "courbe"])
     ap.add_argument("--notes", default="A,B")
     ap.add_argument("--only", default="", help="préfixe d'essais à montrer en plus de ceux de la campagne")
     ap.add_argument("--split", default="A")
     a = ap.parse_args()
     if a.action == "declare":
         declare()
+    elif a.action == "courbe":
+        f = c2.OUT / "exps" / "campaign3_curve.json"
+        f.write_text(json.dumps(curve_specs(), indent=1), encoding="utf-8")
+        todo = list(curve_specs())
+        c2.run(todo, [a.split], range(5), [0], "cuda")
+        curve_report(a.split)
     elif a.action == "arbitre":
         referee(a.split, a.notes.split(","))
     else:

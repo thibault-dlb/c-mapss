@@ -87,3 +87,9 @@ XGBoost (A, 40 réglages), perceptron (A 62, B 64), meilleurs refaits sur les 5 
 | **mélange, version B** (officiel recalé : 7,21) | 5,53 | **5,29** (−26,7 % [−30,9 ; −22,7]) |
 
 Mélange B : 12,6 % d'urgences ratées (officiel recalé : 33,3 %), écart moyen de 6 à 30 vols : 1,90 (3,09). Les réglages retenus poussent le côté « trop annoncé » plus fort que la note (jusqu'à ×3 à l'entraînement).
+
+Arbitre (petit réseau combinant les modèles du mélange, appris avec la gravité) : A 6,04 contre 6,10, B 5,40 contre 5,29. Gain nul à négligeable : non retenu pour l'instant.
+
+### 5. Recherches sur les réseaux à fenêtres (15 h 10 à 17 h 47)
+
+A : 53 réglages, meilleur seul 6,63 (avant 7,21), souvent avec deux couches de mémoire et une part d'erreur au carré ajoutée. B : 62 réglages, meilleur seul 5,77 (avant 6,31). Mélanges recalés : **A 6,01** (6,10), **B 5,24** (5,29). Aucun échec, mémoire stable.
