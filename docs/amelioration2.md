@@ -146,3 +146,9 @@ Un petit modèle à arbres apprend, à pli exclu, à corriger le mélange à par
 | corrigé, appris sur tous les cycles (cible plafonnée à 195) | 17,25 | 13,92 | 14,92 |
 
 Le gain de la première version est un **piège** : en n'apprenant que sur les cycles mesurés, la correction sait que la vraie RUL n'y dépasse jamais 195, une borne tirée du test pris dans son ensemble. Privée de cette information, elle ne gagne plus que 0,1 dans le meilleur cas et dégrade le garde-fou (RUL 6-125). Rejetée ; le mélange reste une moyenne pondérée.
+
+### 9. Recherche de réglages : XGBoost (terminée le 2026-12-03 vers 4 h 10)
+
+51 réglages sur les plis 0 et 1 (60 minutes), les 6 meilleurs refaits sur les 5 plis. Aucun échec. Meilleur : **18,24** (départ : 18,55), avec des fenêtres de statistiques plus courtes (5, 15, 40, 100 vols), un plafond de 165 et un pas d'apprentissage de 0,005. Mélange à 57 modèles : 16,81, soit aucun gain visible (−0,005).
+
+Les arbres ont peu de poids dans le mélange et leurs réglages le font à peine bouger : les recherches prévues sur CatBoost et LightGBM passent après les réseaux.
