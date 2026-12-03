@@ -112,3 +112,44 @@ def test_recherche_du_perceptron_sans_plafond_ecrit():
     assert search2.canonical(same) == search2.canonical(base)
     same["params"]["width"] = 128
     assert search2.canonical(same) != search2.canonical(base)
+
+
+def test_lecture_du_test_sur_des_donnees_fabriquees(tmp_path, monkeypatch, capsys):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import json
+
+    import campaign2
+
+    tab = synthetic([int(x) for x in np.random.default_rng(1).integers(40, 90, 80)])
+    tab.subset = np.arange(80) % 4
+    last = tab.start + tab.length - 1
+    tab.rul = tab.rul + np.repeat(np.random.default_rng(2).integers(6, 140, 80), tab.length).astype(np.float32)
+    true = tab.rul[last].astype(float)
+    (tmp_path / "final").mkdir()
+    for name, off in (("a", 10.0), ("b", -10.0)):
+        for sd in (0, 1):                                      # deux graines, symétriques autour de l'erreur voulue
+            np.save(tmp_path / "final" / f"{name}__s{sd}.npy", (tab.rul + off + (1 if sd else -1)).astype(np.float32))
+    liste = tmp_path / "liste.json"
+    liste.write_text(json.dumps({"mélange": {"a": 3, "b": 1}, "seul": {"a": 1}}), encoding="utf-8")
+    monkeypatch.setattr(campaign2, "OUT", tmp_path)
+    monkeypatch.setattr(campaign2, "table", lambda split, fold: tab)
+    monkeypatch.setattr(campaign2, "old_final", lambda engine_id, t: t + 8.0)
+    campaign2.test_report(str(liste))
+    r = json.loads((tmp_path / "final" / "test_report.json").read_text(encoding="utf-8"))
+    assert r["engines"] == 80 and r["seeds"] == {"a": 2, "b": 2}
+    mix, alone = r["A"]["mélange"], r["A"]["seul"]
+    assert np.isclose(mix["total"], 5.0, atol=1e-4) and np.isclose(alone["total"], 10.0, atol=1e-4)
+    assert np.allclose(mix["diff"], -3.0, atol=1e-4) and np.allclose(alone["diff"], 2.0, atol=1e-4)
+    assert mix["mae"] == mix["median"] and mix["late"] == 1.0
+    assert sum(n for n, _ in mix["by_rul"].values()) == 80 and mix["urgent"] == int((true < 30).sum())
+    assert "écart avec l'ancien" in capsys.readouterr().out
+
+
+def test_melange_ecrit_en_texte():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import campaign2
+
+    assert campaign2.parts("a") == [(1.0, "a")]
+    assert campaign2.parts("a+b") == [(1.0, "a"), (1.0, "b")]
+    assert campaign2.parts("0.7*a+0.3*b") == [(0.7, "a"), (0.3, "b")]
+    assert campaign2.blend({"x": 3, "y": 1}, {"x": 4.0, "y": 0.0}.get) == 3.0
