@@ -100,6 +100,8 @@ def grave_space(family, metric):
         extra.pop("grav_mix")
     space.update({("params." + k if tab else k): v for k, v in extra.items()})
     space["cap"] = [100, 125, 150, 175, 200] if not tab else [100, 120, 135, 150, 170]
+    if "params.cap" in space:                                  # le perceptron impose son plafond : mêmes choix
+        space["params.cap"] = space["cap"]
     return space
 
 
