@@ -120,3 +120,29 @@ Avec ces modèles (43 au total), le mélange sur le découpage A :
 | meilleur mélange (sélection gloutonne) | **16,82** | **11,2** | 8,2 | 3,7 | 2,5 |
 
 Moyenne de 30 sélections : 16,86. Le meilleur modèle seul progresse beaucoup (−0,58), le mélange beaucoup moins (16,90 → 16,82) : il tirait déjà une partie de ce gain de la variété des modèles. Chiffres toujours **non confirmés** sur B et C ; test non lu.
+
+### 7. Recherche de réglages : perceptron (terminée le 2026-12-03 vers 3 h)
+
+138 réglages sur les plis 0 et 1 (60 minutes), les 8 meilleurs refaits sur les 5 plis. Aucun échec. Avant le lancement, un défaut qui aurait fait planter la recherche a été corrigé (plafond non écrit dans le réglage de départ).
+
+| Modèle | RMSE, plis 0 et 1 | RMSE, 5 plis |
+|---|---|---|
+| départ : perceptron sur toutes les variables | 18,30 | 18,78 |
+| meilleur réglage trouvé (`xmlp_d8de0352`) | 17,37 | **18,01** |
+
+Les finalistes ont en commun : plus large (384), plus profond (4 blocs), pas d'apprentissage plus grand (0,004), valeurs extrêmes bornées à 4 écarts-types, et **la part des vols faits dans chaque condition de vol** en entrée (qui n'apportait rien aux arbres). Plusieurs de ces valeurs sont au bord de la grille : une deuxième recherche plus large est justifiée.
+
+Mélange à 51 modèles : **16,81** (écart moyen 11,2 vols ; moyenne de 30 sélections : 16,83). Le perceptron gagne 0,77 seul, le mélange presque rien.
+
+### 8. Correction apprise par-dessus le mélange : rejetée
+
+Un petit modèle à arbres apprend, à pli exclu, à corriger le mélange à partir de l'âge, du désaccord entre modèles et des prédictions passées.
+
+| (découpage A) | RMSE | RUL 6-125 | RUL 6-145 |
+|---|---|---|---|
+| mélange simple | 16,81 | 12,93 | 13,42 |
+| corrigé, appris sur les cycles mesurés (RUL 6 à 195) | 16,58 | 12,59 | 13,23 |
+| corrigé, appris sur tous les cycles (cible plafonnée à 175) | 16,71 | 13,12 | 13,84 |
+| corrigé, appris sur tous les cycles (cible plafonnée à 195) | 17,25 | 13,92 | 14,92 |
+
+Le gain de la première version est un **piège** : en n'apprenant que sur les cycles mesurés, la correction sait que la vraie RUL n'y dépasse jamais 195, une borne tirée du test pris dans son ensemble. Privée de cette information, elle ne gagne plus que 0,1 dans le meilleur cas et dégrade le garde-fou (RUL 6-125). Rejetée ; le mélange reste une moyenne pondérée.
