@@ -1,0 +1,15 @@
+{
+ "campagne 2 : mélange de 8 modèles": {
+  "xwnet_1760a817": 3,
+  "xwnet_63c24309": 3,
+  "xseq_e60a6ab4": 3,
+  "xattn_da200cd8": 3,
+  "xmlp_b613d0ac": 2,
+  "xxgb_dda70ddf": 2,
+  "t_mlp_all": 2,
+  "xmlp_d8de0352": 1
+ },
+ "campagne 2 : meilleur modèle seul": {
+  "xwnet_1760a817": 1
+ }
+}

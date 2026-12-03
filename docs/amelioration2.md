@@ -163,3 +163,25 @@ Même principe que le modèle séquentiel, mais chaque vol peut regarder directe
 | meilleur réglage (`xattn_da200cd8` : 150 passages, 1 bloc, 48 états, bruit 0,3) | **17,91** |
 
 Seul, il reste derrière le réseau à fenêtres (17,38) et le séquentiel à convolutions (17,55). Dans le mélange il apporte une variété utile : **16,81 → 16,78** (écart moyen 11,1 vols ; moyenne de 30 sélections : 16,80), avec 65 modèles.
+
+### 11. Fin de campagne : liste fermée et règle de décision, écrites avant la confirmation et avant le test
+
+Échéance fixée par l'utilisateur le 2026-12-03 : tout arrêter à 10 h. Le deuxième tour de recherche sur le réseau à fenêtres a été coupé vers 7 h 20 (aucun gain visible : 16,32 contre 16,33 sur les plis 0 et 1).
+
+**Mélange retenu sur A** (16,78 ; fichier `campagne2_liste_test.json`, réglages dans `campagne2_modeles.json`) :
+
+| Modèle | Parts (sur 19) |
+|---|---|
+| réseau à fenêtres avec l'âge (`xwnet_1760a817`, `xwnet_63c24309`) | 3 + 3 |
+| modèle séquentiel GRU (`xseq_e60a6ab4`) | 3 |
+| modèle à attention (`xattn_da200cd8`) | 3 |
+| perceptrons (`xmlp_b613d0ac`, `t_mlp_all`, `xmlp_d8de0352`) | 2 + 2 + 1 |
+| XGBoost (`xxgb_dda70ddf`) | 2 |
+
+Deux modèles du mélange glouton complet ont été retirés parce qu'ils coûtaient cher pour rien (16,781 avec 10 modèles, 16,782 avec 8).
+
+**Règle, fixée maintenant :**
+
+1. **Confirmation** sur les découpages B et C (5 plis, 1 graine) : le mélange doit battre l'ancien modèle final reconstitué (`w_delta+t_gb1`) d'au moins 0,3 sur chacun, sans dégrader le RMSE des RUL 6 à 125.
+2. **Test**, lu une seule fois, avec la liste fermée ci-dessus (mélange et meilleur modèle seul, 5 graines) : le nouveau modèle devient officiel si le point 1 est tenu, si son RMSE total (prédictions brutes) est sous 17,90 et si l'intervalle à 95 % de l'écart avec l'ancien modèle (mêmes moteurs) est entièrement sous zéro.
+3. Sinon, 17,90 reste le résultat officiel et cette campagne est une annexe.

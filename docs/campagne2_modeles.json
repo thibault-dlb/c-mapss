@@ -1,0 +1,139 @@
+{
+ "xwnet_1760a817": {
+  "kind": "wnet",
+  "inputs": "base+delta+age",
+  "epochs": 6,
+  "horizon": 20,
+  "warp": 0.2,
+  "engine_alpha": 0.5,
+  "sigma": 1.5,
+  "hidden": 32,
+  "lr": 0.001,
+  "arch": "gru",
+  "ema": 0.999,
+  "input_noise": 0.2
+ },
+ "xwnet_63c24309": {
+  "kind": "wnet",
+  "inputs": "base+delta+age",
+  "epochs": 5,
+  "horizon": 20,
+  "warp": 0.2,
+  "engine_alpha": 0.5,
+  "sigma": 1.5,
+  "hidden": 48,
+  "lr": 0.001,
+  "arch": "gru",
+  "ema": 0.99
+ },
+ "xseq_e60a6ab4": {
+  "kind": "seq",
+  "epochs": 120,
+  "hidden": 96,
+  "kernel": 3,
+  "layers": 1,
+  "engine_weight": 1.0
+ },
+ "xattn_da200cd8": {
+  "kind": "seq",
+  "body": "attn",
+  "epochs": 150,
+  "hidden": 48,
+  "layers": 1,
+  "kernel": 3,
+  "dropout": 0.2,
+  "lr": 0.003,
+  "batch": 12,
+  "input_noise": 0.3,
+  "ema": 0.995,
+  "warp": 0.1
+ },
+ "xmlp_b613d0ac": {
+  "kind": "tab",
+  "learner": "mlp",
+  "params": {
+   "epochs": 8,
+   "bias_noise": 0.1,
+   "clip_z": 4.0,
+   "cap": 150,
+   "width": 256,
+   "dropout": 0.1,
+   "lr": 0.004,
+   "weight_decay": 0.01
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm",
+   "start",
+   "cond"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ },
+ "xxgb_dda70ddf": {
+  "kind": "tab",
+  "learner": "xgb",
+  "params": {
+   "n_estimators": 1500,
+   "learning_rate": 0.015,
+   "max_depth": 6,
+   "min_child_weight": 600,
+   "colsample_bytree": 0.6,
+   "subsample": 0.5,
+   "reg_lambda": 5.0
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ },
+ "xmlp_d8de0352": {
+  "kind": "tab",
+  "learner": "mlp",
+  "params": {
+   "epochs": 8,
+   "bias_noise": 0.2,
+   "clip_z": 4.0,
+   "cap": 150,
+   "width": 384,
+   "dropout": 0.1,
+   "lr": 0.004,
+   "depth": 4,
+   "input_noise": 0.3
+  },
+  "spans": [
+   10,
+   30,
+   60,
+   120
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm",
+   "start",
+   "cond"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ }
+}
