@@ -111,3 +111,14 @@ def test_l_arbitre_corrige_une_moyenne_trop_haute():
     f = arbitre.fit(X, base, rul, np.ones(6000), np.arange(6000), epochs=15, batch=512)
     out = f(X, base)
     assert g.gravity(out, rul).mean() < 0.3 * g.gravity(base, rul).mean() and out.min() >= 0
+
+
+def test_objectif_xgboost_avec_poids_par_ligne():
+    from cmapss.tab import fit_predict
+    rng = np.random.default_rng(0)
+    X = rng.standard_normal((400, 3)).astype(np.float32)
+    y = np.clip(60 + 30 * X[:, 0], 0, None).astype(np.float32)
+    w = rng.uniform(0.2, 2.0, 400).astype(np.float32)
+    params = {"n_estimators": 20, "max_depth": 3, "loss": "grav", "grav_floor": 5.0}
+    pred, _, _ = fit_predict(X, y, X[:50], "xgb", params, weight=w, device="cpu")
+    assert np.isfinite(pred).all() and params["loss"] == "grav"

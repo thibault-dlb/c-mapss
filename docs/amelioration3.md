@@ -73,3 +73,17 @@ Les cycles où il reste 5 vols ou moins portent 59 % de la note A du modèle off
 « Urgences ratées » : part des cas à 5 vols ou moins annoncés à plus de 5. Contre le modèle officiel recalé : A −28,9 % [IC 95 % : −32,4 ; −25,4], B −23,4 % [−27,5 ; −19,5]. Entraîner avec la gravité apporte donc bien plus que le seul recalage. Les mélanges sont choisis sur A (chiffres un peu flatteurs, à confirmer sur B et C).
 
 Deux observations : le meilleur XGBoost seul bat les réseaux, alors qu'il pesait peu dans la version précédente ; le mélange de la version B reprend aussi des modèles entraînés avec la note A.
+
+### 4. Première vague de recherches de réglages (12 h 37 à 15 h)
+
+XGBoost (A, 40 réglages), perceptron (A 62, B 64), meilleurs refaits sur les 5 plis. Deux réglages XGBoost ont échoué (poids par moteur incompatibles avec l'objectif maison) : corrigé. Notes recalées, découpage A.
+
+| | avant | après |
+|---|---|---|
+| XGBoost, version A | 6,87 | 6,70 |
+| perceptron, version A | 6,87 | 6,40 |
+| perceptron, version B | 6,03 | 5,61 |
+| **mélange, version A** (officiel recalé : 8,88) | 6,32 | **6,10** (−31,3 % [−35,1 ; −27,7]) |
+| **mélange, version B** (officiel recalé : 7,21) | 5,53 | **5,29** (−26,7 % [−30,9 ; −22,7]) |
+
+Mélange B : 12,6 % d'urgences ratées (officiel recalé : 33,3 %), écart moyen de 6 à 30 vols : 1,90 (3,09). Les réglages retenus poussent le côté « trop annoncé » plus fort que la note (jusqu'à ×3 à l'entraînement).

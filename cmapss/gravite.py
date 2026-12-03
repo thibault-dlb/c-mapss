@@ -163,17 +163,19 @@ def torch_gravity(pred, true, h=H, c=C, late=LATE, floor=0.0):
     return side * weight * ((pred - true) / (true + c)) ** 2
 
 
-def xgb_objective(true, h=H, c=C, late=LATE, floor=0.0):
+def xgb_objective(true, h=H, c=C, late=LATE, floor=0.0, sample=None):
     """Objectif XGBoost : gradient et courbure de la gravité, l'importance étant tenue fixe à chaque arbre.
-    L'ensemble est remis à une courbure moyenne de 1, pour que `min_child_weight` garde un sens."""
+    L'ensemble est remis à une courbure moyenne de 1, pour que `min_child_weight` garde un sens.
+    `sample` : poids de chaque ligne, dans l'ordre de `true` (XGBoost ne les accepte pas avec un objectif à soi)."""
     true = np.maximum(true, floor)
-    scale = 1.0 / np.mean(2.0 / (true + c) ** 2 / (1.0 + (true / h) ** 2))
+    sample = 1.0 if sample is None else np.asarray(sample, float) / np.mean(sample)
+    scale = 1.0 / np.mean(sample * 2.0 / (true + c) ** 2 / (1.0 + (true / h) ** 2))
 
     def objective(y, pred):
         y = np.maximum(y, floor)
         pred = np.where((y <= floor) & (pred < floor), y, pred) if floor > 0 else pred
         weight = 1.0 / (1.0 + (np.minimum(np.maximum(pred, floor), y) / h) ** 2)
-        k = np.where(pred > y, late, 1.0) * weight / (y + c) ** 2 * scale
+        k = np.where(pred > y, late, 1.0) * weight / (y + c) ** 2 * scale * sample
         return 2.0 * k * (pred - y), 2.0 * k
 
     return objective
