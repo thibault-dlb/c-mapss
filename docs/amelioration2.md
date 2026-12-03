@@ -185,3 +185,17 @@ Deux modèles du mélange glouton complet ont été retirés parce qu'ils coûta
 1. **Confirmation** sur les découpages B et C (5 plis, 1 graine) : le mélange doit battre l'ancien modèle final reconstitué (`w_delta+t_gb1`) d'au moins 0,3 sur chacun, sans dégrader le RMSE des RUL 6 à 125.
 2. **Test**, lu une seule fois, avec la liste fermée ci-dessus (mélange et meilleur modèle seul, 5 graines) : le nouveau modèle devient officiel si le point 1 est tenu, si son RMSE total (prédictions brutes) est sous 17,90 et si l'intervalle à 95 % de l'écart avec l'ancien modèle (mêmes moteurs) est entièrement sous zéro.
 3. Sinon, 17,90 reste le résultat officiel et cette campagne est une annexe.
+
+### 12. Confirmation sur les découpages jamais utilisés (2026-12-03, 8 h 05)
+
+100 entraînements (10 modèles, 5 plis, découpages B et C), aucun échec.
+
+| Découpage | ancien final reconstitué | mélange de 8 | écart [IC 95 %] | plis gagnés | RUL 6-125 | écart moyen (vols) |
+|---|---|---|---|---|---|---|
+| A (a servi à choisir) | 18,93 | 16,78 | −2,14 [−2,49 ; −1,82] | 5/5 | 14,87 → 12,86 | 13,4 → 11,1 |
+| **B** | 19,00 | **16,85** | −2,15 [−2,50 ; −1,81] | 5/5 | 14,94 → 12,96 | 13,4 → 11,2 |
+| **C** | 19,17 | **16,86** | −2,31 [−2,66 ; −1,97] | 5/5 | 15,15 → 13,01 | 13,6 → 11,2 |
+
+Le meilleur modèle seul confirme aussi (B : 17,57 ; C : 17,58) et reste derrière le mélange.
+
+**Le point 1 de la règle est tenu.** L'optimisme dû au choix sur A est petit (environ 0,07), malgré plusieurs centaines de réglages essayés. Suite : entraînement final sur tous les moteurs (5 graines), puis lecture unique du test.
