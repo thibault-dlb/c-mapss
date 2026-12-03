@@ -99,15 +99,31 @@ def report(split, versions, only=""):
         line("mélange choisi sur la note", mix, split, ref, floor)
 
 
+def referee(split, versions, size=12):
+    """L'arbitre (cmapss.arbitre) sur les modèles du mélange choisi sur la note, comparé à ce mélange."""
+    from cmapss import arbitre
+    runs = select2.complete(split)
+    for version in versions:
+        floor = g.NOTES[version]
+        header(split, version)
+        ref = line("modèle officiel (mélange de 8)", official(split), split, floor=floor)
+        weights, mix = greedy(split, floor)
+        line("mélange choisi sur la note", mix, split, ref, floor)
+        names = list(weights)[:size]
+        line(f"arbitre sur {len(names)} modèles", arbitre.cross([runs[n][1] for n in names], split, floor), split, ref, floor)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["report", "declare"])
+    ap.add_argument("action", choices=["report", "declare", "arbitre"])
     ap.add_argument("--notes", default="A,B")
     ap.add_argument("--only", default="", help="préfixe d'essais à montrer en plus de ceux de la campagne")
     ap.add_argument("--split", default="A")
     a = ap.parse_args()
     if a.action == "declare":
         declare()
+    elif a.action == "arbitre":
+        referee(a.split, a.notes.split(","))
     else:
         report(a.split, a.notes.split(","), a.only)
 

@@ -96,3 +96,18 @@ def test_les_recherches_guidees_par_la_note():
     assert search2.canonical(plain) == search2.canonical(base)
     plain["params"]["loss"] = "grav"
     assert search2.canonical(plain) != search2.canonical(base) and child["kind"] == "tab"
+
+
+def test_l_arbitre_corrige_une_moyenne_trop_haute():
+    from cmapss import arbitre
+    rng = np.random.default_rng(0)
+    rul = rng.uniform(0, 160, 6000).astype(np.float32)
+    preds = [rul * 1.3 + 8 + rng.normal(0, 5, 6000), rul * 1.3 + 8 + rng.normal(0, 5, 6000)]
+
+    class T:
+        start, engine, cycle = np.array([0]), np.zeros(6000, int), np.arange(1, 6001) % 200 + 30
+
+    X, base = arbitre.features(T, preds)
+    f = arbitre.fit(X, base, rul, np.ones(6000), np.arange(6000), epochs=15, batch=512)
+    out = f(X, base)
+    assert g.gravity(out, rul).mean() < 0.3 * g.gravity(base, rul).mean() and out.min() >= 0
