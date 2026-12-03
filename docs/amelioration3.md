@@ -51,3 +51,25 @@ Les cycles où il reste 5 vols ou moins portent 59 % de la note A du modèle off
 - L'oral est passé et le rapport envoyé : **le diaporama n'est plus mis à jour** ; le rapport le sera à la fin et peut dépasser 10 pages.
 - Carte blanche pour le PC et les entraînements ; notification aux jalons ; les questions sous forme de choix multiples.
 - La règle d'adoption et le protocole (test lu une seule fois, pour les deux versions à la fois) restent ceux écrits plus haut.
+
+### 3. Première série : les modèles du mélange réentraînés avec la gravité comme faute (12 h 35, découpage A)
+
+16 entraînements (8 réglages × 2 versions), 5 plis, aucun échec. Notes des annonces **recalées** (la fonction de recalage de chaque pli apprise sur les autres).
+
+| Version A | note | écart ≤ 5 vols | urgences ratées | écart 6-30 | RMSE brut |
+|---|---|---|---|---|---|
+| modèle officiel, brut | 12,19 | 3,16 | | | 16,78 |
+| modèle officiel, recalé | 8,88 | 1,72 | 11,8 % | 3,52 | |
+| meilleur seul : XGBoost (`ga_xgb_fin`) | 6,87 | 1,22 | 7,0 % | 2,36 | 20,85 |
+| **mélange choisi sur la note** | **6,32** | **1,16** | **5,9 %** | **2,14** | 20,57 |
+
+| Version B (plancher à 5) | note | urgences ratées | écart 6-30 |
+|---|---|---|---|
+| modèle officiel, brut | 9,14 | | |
+| modèle officiel, recalé | 7,21 | 33,3 % | 3,09 |
+| meilleur seul : perceptron (`gb_mlp`) | 6,03 | 14,4 % | 2,17 |
+| **mélange choisi sur la note** | **5,53** | **13,0 %** | **2,02** |
+
+« Urgences ratées » : part des cas à 5 vols ou moins annoncés à plus de 5. Contre le modèle officiel recalé : A −28,9 % [IC 95 % : −32,4 ; −25,4], B −23,4 % [−27,5 ; −19,5]. Entraîner avec la gravité apporte donc bien plus que le seul recalage. Les mélanges sont choisis sur A (chiffres un peu flatteurs, à confirmer sur B et C).
+
+Deux observations : le meilleur XGBoost seul bat les réseaux, alors qu'il pesait peu dans la version précédente ; le mélange de la version B reprend aussi des modèles entraînés avec la note A.
