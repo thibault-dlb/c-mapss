@@ -93,3 +93,20 @@ Arbitre (petit réseau combinant les modèles du mélange, appris avec la gravit
 ### 5. Recherches sur les réseaux à fenêtres (15 h 10 à 17 h 47)
 
 A : 53 réglages, meilleur seul 6,63 (avant 7,21), souvent avec deux couches de mémoire et une part d'erreur au carré ajoutée. B : 62 réglages, meilleur seul 5,77 (avant 6,31). Mélanges recalés : **A 6,01** (6,10), **B 5,24** (5,29). Aucun échec, mémoire stable.
+
+### 6. Jusqu'où peut-on aller ? et une correction sur la version B (18 h 30, découpage A)
+
+**Courbe d'apprentissage** (meilleurs réglages A de quatre familles, nombre de pas d'apprentissage gardé) : note A moyenne 11,31 avec 71 moteurs, 8,39 (142), 7,45 (284), 6,93 (425), 6,77 (567). Avec une infinité de moteurs, l'extrapolation dépend de la forme supposée : de 5,1 à 6,5 (note B : de 4,4 à 5,7, contre 5,94). Plus de données aiderait donc un peu à beaucoup (4 à 25 %), sans qu'on puisse trancher avec 567 moteurs au plus.
+
+**Ressemblance des erreurs** entre cinq familles (réseau à fenêtre, toute la vie, attention, perceptron, XGBoost) : corrélation 0,73 en moyenne jusqu'à 30 vols, 0,85 au-delà. Elles butent largement sur les mêmes moteurs : l'essentiel de l'erreur restante ne vient pas du choix du modèle. À 5 vols ou moins, chaque famille annonce plus de 5 dans environ 6 % des cas, toutes à la fois dans 1,3 %.
+
+**Correction sur la version B.** Les « urgences ratées » avaient été présentées pour B (33 % → 12,5 %) sans dire que le mélange **A fait mieux : 5,5 %**. La note B pardonne d'annoncer 5,5 ou 7 à un moteur qui n'en a plus que 3 : son modèle colle ses annonces de fin de vie à 5, juste au bord du seuil. Elle ne rend donc pas la décision meilleure, contrairement à ce qui avait été avancé.
+
+| Intervenir dès que l'annonce est ≤ S : urgences (≤ 5 vols) ratées / déclenchées avec plus de 20 vols restants | S = 5 | S = 8 | S = 12 |
+|---|---|---|---|
+| modèle officiel brut | 43,2 % / 0,00 % | 15,8 % / 0,01 % | 3,6 % / 0,03 % |
+| officiel recalé (A) | 11,8 % / 0,01 % | 3,3 % / 0,03 % | 0,6 % / 0,08 % |
+| nouveau mélange A | 5,5 % / 0,04 % | 0,4 % / 0,05 % | 0,0 % / 0,08 % |
+| nouveau mélange B | 12,5 % / 0,03 % | 0,4 % / 0,05 % | 0,0 % / 0,08 % |
+
+Avec une petite marge (intervenir à 8 vols annoncés), le nouveau mélange ne rate que 0,4 % des urgences, avec 0,05 % de déclenchements trop tôt (validation, mélange choisi sur ce découpage).
