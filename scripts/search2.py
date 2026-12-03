@@ -70,6 +70,12 @@ SPACES["mlp"] = {**_TAB, "params.width": [128, 256, 384], "params.depth": [1, 2,
                  "params.cap": [150, 160, 180], "params.weight_decay": [0.01, 0.05, 0.2]}
 
 
+# valeurs prises quand un réglage n'est pas écrit (voir cmapss/tab.py ; 1.0 est la valeur par défaut de CatBoost)
+TAB_DEFAULTS = {"mlp": {"width": 256, "depth": 3, "dropout": 0.2, "epochs": 20, "lr": 0.002, "batch": 1024, "cap": 160,
+                        "bias_noise": 0.0, "input_noise": 0.05, "clip_z": 8.0, "weight_decay": 0.05, "ema": 0.995},
+                "cat": {"random_strength": 1.0}}
+
+
 def get(spec, key):
     if key.startswith("params."):
         return spec["params"].get(key[7:])
@@ -92,7 +98,7 @@ def mutate(spec, space, rng, n_changes):
     for key in rng.choice(list(space), size=min(n_changes, len(space)), replace=False):
         put(out, str(key), space[str(key)][rng.integers(len(space[str(key)]))])
     if out.get("kind") == "tab" and "params.cap" in space:
-        out["cap"] = out["params"]["cap"]                     # le perceptron lit son plafond dans ses réglages
+        out["cap"] = out["params"].setdefault("cap", out["cap"])   # le perceptron lit son plafond dans ses réglages
     return out
 
 
@@ -125,6 +131,8 @@ def canonical(spec):
             spec["horizon"] = spec["horizon"] or spec["epochs"]
             if not spec["bins"]:
                 spec.pop("sigma")
+    if kind == "tab":
+        spec["params"] = {**TAB_DEFAULTS.get(spec["learner"], {}), **spec["params"]}
     return json.dumps({"kind": kind, **spec}, sort_keys=True)
 
 

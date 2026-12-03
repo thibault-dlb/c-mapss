@@ -95,3 +95,20 @@ def test_lot_de_moteurs_sans_etirement():
     assert np.allclose(x[1].numpy(), tab.values[40:], atol=1e-6)
     assert mask[0].sum() == 40 and mask[1].sum() == 70
     assert np.array_equal(rul[0, :40].numpy(), tab.rul[:40]) and np.array_equal(rul[1].numpy(), tab.rul[40:])
+
+
+def test_recherche_du_perceptron_sans_plafond_ecrit():
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import campaign2
+    import search2
+    base = campaign2.experiments()["t_mlp_all"]
+    space = search2.SPACES["mlp"]
+    rng = np.random.default_rng(0)
+    for _ in range(50):                                       # le départ n'écrit pas « params.cap » : pas de plantage
+        child = search2.mutate(base, space, rng, 1)
+        assert child["cap"] == child["params"]["cap"]
+    same = search2.clone(base)
+    same["params"]["width"] = 256                             # valeur par défaut écrite : même réglage
+    assert search2.canonical(same) == search2.canonical(base)
+    same["params"]["width"] = 128
+    assert search2.canonical(same) != search2.canonical(base)
