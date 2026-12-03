@@ -1,6 +1,7 @@
 """Rapport non technique en anglais : figures (SVG), puis impression de reports/report/report.html en PDF avec Edge.
 
-Les résultats affichés viennent de docs/amelioration.md (sections 6 et 7) et de docs/reseau.md (test du 2026-12-01) ;
+Les résultats affichés viennent de docs/amelioration2.md (test de la deuxième campagne), docs/amelioration.md et
+docs/reseau.md (test du 2026-12-01) ;
 les figures sur l'usure sont recalculées à partir de data/raw.
 
 Usage : .venv\\Scripts\\python.exe scripts\\report_pdf.py [--figures-only]
@@ -31,19 +32,21 @@ EDGE = [Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
         Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")]
 
 # Couleurs : palette validée (dataviz, mode clair) pour les trois modèles
-BASE, V1, FINAL = "#C85E0A", "#008FA8", "#6A3BD6"
+BASE, V1, FINAL, NEW = "#C85E0A", "#008FA8", "#6A3BD6", "#C2185B"
 INK, MUTED, GRID, SAGE, SAGE_L = "#1F2328", "#5A616B", "#E4E7E2", "#5E7F64", "#E6EDE3"
 
 # Test, 707 moteurs (une prédiction par moteur), RMSE en cycles : FD001, FD002, FD003, FD004, total
 RMSE = {"base": [15.91, 23.67, 16.61, 23.23, 21.67],
         "v1": [17.50, 19.86, 18.78, 19.56, 19.29],      # résultat publié le 2026-12-01 (19,08 une fois corrigé)
-        "final": [14.30, 19.14, 15.94, 18.59, 17.90]}
-PHM = {"base": 8897, "v1": 8816, "final": 5998}
+        "final": [14.30, 19.14, 15.94, 18.59, 17.90],      # « version 2 »
+        "new": [13.89, 17.57, 13.38, 15.91, 15.951]}
+PHM = {"base": 8897, "v1": 8816, "final": 5998, "new": 4852}
 # Erreur absolue moyenne par tranche de RUL réelle, du moteur sain au moteur proche de la panne
 BINS = ["146–195", "126–145", "106–125", "86–105", "66–85", "46–65", "26–45", "6–25"]
 ERR_BASE = [37.7, 15.2, 15.2, 17.6, 19.4, 12.0, 6.8, 4.2]
 ERR_FINAL = [26.8, 12.1, 17.4, 15.7, 14.3, 8.1, 4.1, 2.5]
-URGENT, SPOTTED = 157, {"base": 142, "final": 149}
+ERR_NEW = [22.6, 11.3, 16.4, 13.4, 10.8, 5.0, 2.8, 2.0]
+URGENT, SPOTTED = 157, {"base": 142, "final": 149, "new": 152}
 
 
 def style():
@@ -155,69 +158,72 @@ def bars(ax, values, labels, colors, fmt):
 
 
 def fig_overall():
-    labels = ["Baseline", "Version 1\n(1 December)", "Final model\n(2 December)"]
-    colors = [BASE, V1, FINAL]
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.7, 1.95), gridspec_kw={"wspace": .35})
-    bars(a1, [RMSE[k][4] for k in ("base", "v1", "final")], labels, colors, lambda v: f"{v:.1f}")
+    keys = ("base", "v1", "final", "new")
+    labels = ["Baseline", "Version 1\n(1 Dec)", "Version 2\n(2 Dec)", "Final\n(3 Dec)"]
+    colors = [BASE, V1, FINAL, NEW]
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.7, 1.75), gridspec_kw={"wspace": .35})
+    bars(a1, [RMSE[k][4] for k in keys], labels, colors, lambda v: f"{v:.1f}")
     a1.set_ylim(0, 25)
     a1.set_title("Typical error (flights)")
-    bars(a2, [PHM[k] for k in ("base", "v1", "final")], labels, colors, lambda v: f"{v:,.0f}")
+    bars(a2, [PHM[k] for k in keys], labels, colors, lambda v: f"{v:,.0f}")
     a2.set_ylim(0, 10200)
     a2.set_yticks([0, 2500, 5000, 7500, 10000])
     a2.set_yticklabels(["0", "2,500", "5,000", "7,500", "10,000"])
     a2.set_title("Safety penalty (points)")
     for a in (a1, a2):
-        a.tick_params(axis="x", labelsize=8)
+        a.tick_params(axis="x", labelsize=7.5)
     save(fig, "fig_overall.svg")
 
 
 def fig_fleets():
     fleets = ["FD001\n1 condition\n1 failure type", "FD002\n6 conditions\n1 failure type",
               "FD003\n1 condition\n2 failure types", "FD004\n6 conditions\n2 failure types"]
-    fig, ax = plt.subplots(figsize=(6.7, 2.05))
+    fig, ax = plt.subplots(figsize=(6.7, 1.8))
     x = np.arange(4)
-    w = .26
+    w = .2
     for i, (key, name, col) in enumerate((("base", "Baseline", BASE), ("v1", "Version 1 (1 Dec)", V1),
-                                          ("final", "Final model (2 Dec)", FINAL))):
+                                          ("final", "Version 2 (2 Dec)", FINAL), ("new", "Final model (3 Dec)", NEW))):
         vals = RMSE[key][:4]
-        ax.bar(x + (i - 1) * w, vals, width=w, color=col, edgecolor="white", linewidth=1, label=name)
-        if key == "final":
+        ax.bar(x + (i - 1.5) * w, vals, width=w, color=col, edgecolor="white", linewidth=1, label=name)
+        if key == "new":
             for xi, v in zip(x, vals):
-                ax.text(xi + w, v + .4, f"{v:.1f}", ha="center", va="bottom", fontsize=8.5, weight="semibold")
+                ax.text(xi + 1.5 * w, v + .4, f"{v:.1f}", ha="center", va="bottom", fontsize=8.5, weight="semibold")
     ax.set_xticks(x)
     ax.set_xticklabels(fleets, fontsize=8)
     ax.set_ylim(0, 27)
     ax.set_ylabel("Typical error (flights)")
-    ax.legend(loc="upper left", ncols=3, fontsize=8, bbox_to_anchor=(0, 1.13), handlelength=1, handleheight=1)
+    ax.legend(loc="upper left", ncols=4, fontsize=8, bbox_to_anchor=(0, 1.13), handlelength=1, handleheight=1)
     save(fig, "fig_fleets.svg")
 
 
 def fig_bylife():
-    fig, ax = plt.subplots(figsize=(6.7, 1.85))
+    fig, ax = plt.subplots(figsize=(6.7, 1.62))
     x = np.arange(len(BINS))
     ax.axvspan(5.5, 8, color=SAGE_L, lw=0)
     ax.text(6.75, 39, "maintenance\ndecisions", ha="center", va="top", fontsize=8, color=SAGE, weight="semibold")
     ax.plot(x, ERR_BASE, "-o", color=BASE, lw=1.8, ms=5, mec="white", mew=1.2, label="Baseline")
-    ax.plot(x, ERR_FINAL, "-o", color=FINAL, lw=2.2, ms=5.5, mec="white", mew=1.2, label="Final model")
-    # Étiquettes aux deux bouts ; à droite, les deux valeurs sont proches : on les écarte verticalement
-    for xi, ha, dx, yb, yf in ((0, "right", -.16, ERR_BASE[0], ERR_FINAL[0]),
-                               (7, "left", .16, ERR_BASE[7] + 2.6, ERR_FINAL[7] - 1.2)):
-        ax.text(xi + dx, yb, f"{ERR_BASE[xi]:.1f}", color=INK, fontsize=8, ha=ha, va="center")
-        ax.text(xi + dx, yf, f"{ERR_FINAL[xi]:.1f}", color=INK, fontsize=8.5, weight="semibold", ha=ha, va="center")
+    ax.plot(x, ERR_FINAL, "-o", color=FINAL, lw=1.6, ms=4.5, mec="white", mew=1.2, label="Version 2 (2 Dec)")
+    ax.plot(x, ERR_NEW, "-o", color=NEW, lw=2.3, ms=5.5, mec="white", mew=1.2, label="Final model (3 Dec)")
+    # Étiquettes aux deux bouts : référence au-dessus, modèle final en dessous
+    for xi, ha, dx in ((0, "right", -.16), (7, "left", .16)):
+        up = 2.6 if xi == 7 else 0.0
+        ax.text(xi + dx, ERR_BASE[xi] + up, f"{ERR_BASE[xi]:.1f}", color=INK, fontsize=8, ha=ha, va="center")
+        ax.text(xi + dx, ERR_NEW[xi] - (1.4 if xi == 7 else 1.6), f"{ERR_NEW[xi]:.1f}", color=INK, fontsize=8.5,
+                weight="semibold", ha=ha, va="center")
     ax.set_xticks(x)
     ax.set_xticklabels(BINS, fontsize=8)
     ax.set_xlim(-.85, 8)
     ax.set_ylim(0, 40)
     ax.set_xlabel("Real number of flights left   (healthy engine  →  about to fail)")
     ax.set_ylabel("Average error (flights)")
-    ax.legend(loc="upper center", ncols=2, fontsize=8, handlelength=1.8)
+    ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncols=3, fontsize=8, handlelength=1.8)
     save(fig, "fig_bylife.svg")
 
 
 def fig_urgent():
     fig, axes = plt.subplots(1, 2, figsize=(6.7, 1.2), gridspec_kw={"wspace": .12})
     cols, rows = 20, 8
-    for ax, key, col, title in ((axes[0], "base", BASE, "Baseline"), (axes[1], "final", FINAL, "Final model")):
+    for ax, key, col, title in ((axes[0], "base", BASE, "Baseline"), (axes[1], "new", NEW, "Final model")):
         for i in range(URGENT):
             r, c = divmod(i, cols)
             hit = i < SPOTTED[key]
