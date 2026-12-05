@@ -122,3 +122,41 @@ def test_objectif_xgboost_avec_poids_par_ligne():
     params = {"n_estimators": 20, "max_depth": 3, "loss": "grav", "grav_floor": 5.0}
     pred, _, _ = fit_predict(X, y, X[:50], "xgb", params, weight=w, device="cpu")
     assert np.isfinite(pred).all() and params["loss"] == "grav"
+
+
+def test_lecture_du_test_note_A_sur_des_donnees_fabriquees(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+    import campaign2
+    import campaign3
+    from cmapss import traj
+
+    rng = np.random.default_rng(3)
+    length = rng.integers(40, 80, 80)
+    start = np.concatenate([[0], np.cumsum(length)[:-1]])
+    engine = np.repeat(np.arange(80), length)
+    cycle = np.arange(length.sum()) - start[engine] + 1
+    rul = (length[engine] - cycle + np.repeat(rng.integers(6, 150, 80), length)).astype(np.float32)
+    tab = traj.Table(values=np.zeros((len(rul), 1), np.float32), columns=["x"], engine=engine, engine_id=np.arange(80).astype(str),
+                     start=start, length=length, cycle=cycle, rul=rul, subset=np.arange(80) % 4)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "final").mkdir()
+    (tmp_path / "docs" / "campagne2_liste_test.json").write_text(json.dumps({campaign3.OFFICIAL: {"vieux": 1}}), encoding="utf-8")
+    (tmp_path / "docs" / "liste.json").write_text(json.dumps({"mélange recalé": {"neuf": 2, "vieux": 1}}), encoding="utf-8")
+    for name, factor in (("vieux", 1.4), ("neuf", 1.05)):
+        np.save(tmp_path / "final" / f"{name}__s0.npy", (rul * factor).astype(np.float32))
+    monkeypatch.setattr(traj, "table", lambda split, fold: tab)
+    monkeypatch.setattr(campaign2, "OUT", tmp_path)
+    monkeypatch.setattr(campaign3, "ROOT", tmp_path)
+    monkeypatch.setattr(campaign3, "LIST", tmp_path / "docs" / "liste.json")
+    monkeypatch.setattr(campaign3, "final_map", lambda weights: lambda p: p * 0.9)
+    campaign3.test_report()
+    r = json.loads((tmp_path / "docs" / "campagne3_resultat_test.json").read_text(encoding="utf-8"))["models"]
+    true = rul[start + length - 1]
+    mix = r["mélange recalé"]
+    assert np.isclose(mix["note"], g.note(g.gravity(true * (2 * 1.05 + 1.4) / 3 * 0.9, true)), atol=1e-4)
+    assert mix["contre officiel brut"][0] < 0 and mix["contre officiel brut"][2] < 0
+    assert np.isclose(r["officiel, recalé"]["rmse"], np.sqrt(np.mean((true * 1.26 - true) ** 2)), atol=1e-3)
+    assert "intervenir à 12" in capsys.readouterr().out

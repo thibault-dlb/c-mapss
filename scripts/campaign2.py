@@ -94,8 +94,8 @@ def experiments():
     """Les essais déclarés ici, ceux retenus à la fin (docs/campagne2_modeles.json) et ceux des recherches automatiques
     (data/processed/campaign2/exps/*.json)."""
     out = dict(EXPS)
-    kept = ROOT / "docs" / "campagne2_modeles.json"
-    for f in ([kept] if kept.exists() else []) + sorted((OUT / "exps").glob("*.json")):
+    kept = sorted((ROOT / "docs").glob("campagne*_modeles.json"))
+    for f in kept + sorted((OUT / "exps").glob("*.json")):
         out.update(json.loads(f.read_text(encoding="utf-8")))
     return out
 

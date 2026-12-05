@@ -163,9 +163,128 @@ def referee(split, versions, size=12):
         line(f"arbitre sur {len(names)} modèles", arbitre.cross([runs[n][1] for n in names], split, floor), split, ref, floor)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Fin de campagne : choix, confirmation, puis lecture unique du test
+LIST, MODELS = ROOT / "docs" / "campagne3_liste.json", ROOT / "docs" / "campagne3_modeles.json"
+
+
+def keep(split="A", drop=()):
+    """Fige le mélange choisi sur la note A (`drop` : essais écartés, trop coûteux pour ce qu'ils apportent)."""
+    runs = select2.complete(split)
+    names = [n for n in runs if n not in drop]
+    weights, mix = greedy(split, 0.0, names=names)
+    specs = {n: c2.experiments()[n] for n in weights if n not in c2.EXPS}
+    MODELS.write_text(json.dumps(specs, indent=1) + "\n", encoding="utf-8", newline="\n")
+    entries = {"fin de vie : mélange recalé": weights}
+    LIST.write_text(json.dumps(entries, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    header(split, "A")
+    ref = line("modèle officiel (mélange de 8)", official(split), split)
+    line("mélange retenu", mix, split, ref)
+    print(json.dumps(weights))
+
+
+def confirm(splits=("A", "B", "C")):
+    """Le mélange retenu, recalé, contre le modèle officiel brut et recalé, sur chaque découpage."""
+    weights = next(iter(json.loads(LIST.read_text(encoding="utf-8")).values()))
+    for split in splits:
+        parts = {n: c2.oof(n, split) for n in weights}
+        missing = [n for n, v in parts.items() if v is None]
+        if missing:
+            print(split, "incomplet :", missing)
+            continue
+        header(split, "A")
+        raw = official(split)
+        new = g.recalibrate(c2.blend(weights, parts.get), split)
+        for label, p in (("officiel, brut", raw), ("officiel, recalé", g.recalibrate(raw, split)), ("mélange retenu, recalé", new)):
+            m = g.measure(p, split)
+            text = (f"{label:<26} note {m['note']:6.2f} | écart ≤5 {m['mae5']:.2f}, 6-30 {m['mae6_30']:.2f} | urgences ratées "
+                    f"{100 * m['missed5']:.1f}% | trop+10 {100 * m['danger']:.2f}% | fausses {100 * m['alarm']:.2f}% | RMSE {m['rmse']:.2f}")
+            if label != "officiel, brut":
+                for other, ref in (("brut", raw),) + ((("recalé", g.recalibrate(raw, split)),) if "retenu" in label else ()):
+                    d, lo, hi = g.bootstrap(p, ref, split)
+                    text += f" | contre officiel {other} {100 * d:+.1f} % [{100 * lo:+.1f} ; {100 * hi:+.1f}]"
+            print(text, flush=True)
+
+
+def final_map(weights, split="A"):
+    """La fonction de recalage apprise sur toutes les prédictions de validation d'un mélange."""
+    from cmapss.traj import reference, row_weights
+    tab = reference()
+    mask = g.cycles(tab)
+    p = c2.blend(weights, {n: c2.oof(n, split) for n in weights}.get)
+    return g.fit_map(p[mask], tab.rul[mask].astype(float), row_weights(tab, mask))
+
+
+def test_measures(pred, true):
+    """Mesures d'une annonce par moteur (le test ne descend pas sous 6 vols restants)."""
+    pred, true = np.maximum(np.asarray(pred, float), 0.0), np.asarray(true, float)
+    d = np.abs(pred - true)
+    out = {"note": g.note(g.gravity(pred, true)), "rmse": float(np.sqrt(np.mean(d ** 2))), "mae": float(d.mean()),
+           "median": float(np.median(d))}
+    for label, sel in (("6-30", (true >= 6) & (true <= 30)), ("31-100", (true > 30) & (true <= 100)), (">100", true > 100)):
+        out["mae " + label] = float(d[sel].mean()) if sel.any() else None
+    near = true <= 30
+    out.update(engines30=int(near.sum()), too_high=int((near & (pred > true + 10)).sum()),
+               false_alarms=int(((true > 100) & (pred < 30)).sum()))
+    for s in (12, 20, 30):                                     # intervenir dès que l'annonce est sous s
+        urgent = true <= 12
+        out[f"urgent_{s}"] = [int((urgent & (pred <= s)).sum()), int(urgent.sum()), int(((true > 30) & (pred <= s)).sum())]
+    return out
+
+
+def ratio_ci(pred, ref, true, sub, n=5000, seed=0):
+    """Note(pred) / note(ref) − 1 et son intervalle à 95 % (moteurs retirés au hasard, jeu par jeu)."""
+    a, b = g.gravity(np.maximum(pred, 0), true), g.gravity(np.maximum(ref, 0), true)
+    rng = np.random.default_rng(seed)
+    idx = np.concatenate([rng.choice(np.flatnonzero(sub == x), (n, int((sub == x).sum()))) for x in np.unique(sub)], axis=1)
+    d = np.sqrt(a[idx].mean(1) / b[idx].mean(1)) - 1.0
+    return float(np.sqrt(a.mean() / b.mean()) - 1.0), float(np.quantile(d, 0.025)), float(np.quantile(d, 0.975))
+
+
+def test_report():
+    """Lecture du test : une seule fois, sur la liste fermée `docs/campagne3_liste.json`."""
+    from cmapss.data import SUBSETS
+    from cmapss.traj import table
+    entries = json.loads(LIST.read_text(encoding="utf-8"))
+    official_w = json.loads((ROOT / "docs" / "campagne2_liste_test.json").read_text(encoding="utf-8"))[OFFICIAL]
+    tab = table(None, "test")
+    last = tab.start + tab.length - 1
+    true, sub = tab.rul[last].astype(float), np.array(SUBSETS)[tab.subset]
+
+    def of(name):
+        found = sorted((c2.OUT / "final").glob(f"{name}__s*.npy"))
+        if not found:
+            sys.exit(f"{name} : pas de prédictions de test (lancer d'abord campaign2.py final)")
+        return np.mean([np.load(f)[last] for f in found], axis=0).astype(float)
+
+    raw = c2.blend(official_w, of)
+    preds = {"officiel, brut": raw, "officiel, recalé": final_map(official_w)(raw)}
+    for label, w in entries.items():
+        preds[label] = final_map(w)(c2.blend(w, of))
+    result = {"engines": int(len(true)), "models": {}}
+    print(f"{'modèle':<30}{'note':>7}{'RMSE':>7}{'moy.':>6}{'méd.':>6}{'6-30':>6}{'31-100':>8}{'>100':>7}{'trop+10':>9}{'fausses':>8}")
+    for label, p in preds.items():
+        m = test_measures(p, true)
+        if label != "officiel, brut":
+            m["contre officiel brut"] = ratio_ci(p, raw, true, sub)
+            m["contre officiel recalé"] = ratio_ci(p, preds["officiel, recalé"], true, sub)
+        print(f"{label:<30}{m['note']:>7.2f}{m['rmse']:>7.2f}{m['mae']:>6.1f}{m['median']:>6.1f}{m['mae 6-30']:>6.2f}{m['mae 31-100']:>8.2f}"
+              f"{m['mae >100']:>7.1f}{m['too_high']:>5}/{m['engines30']:<3}{m['false_alarms']:>8}")
+        for key in ("contre officiel brut", "contre officiel recalé"):
+            if key in m and not (key.endswith("recalé") and label.endswith("recalé") and label.startswith("officiel")):
+                d, lo, hi = m[key]
+                print(f"{'':<30}note {key} : {100 * d:+.1f} % [{100 * lo:+.1f} ; {100 * hi:+.1f}]")
+        for s in (12, 20, 30):
+            hit, urgent, early = m[f"urgent_{s}"]
+            print(f"{'':<30}intervenir à {s} annoncés : {hit}/{urgent} moteurs à 12 vols ou moins repérés, {early} déclenchés avec plus de 30 vols")
+        result["models"][label] = m
+    (ROOT / "docs" / "campagne3_resultat_test.json").write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["report", "declare", "arbitre", "courbe"])
+    ap.add_argument("action", choices=["report", "declare", "arbitre", "courbe", "retenir", "confirmer", "test"])
+    ap.add_argument("--drop", default="", help="retenir : essais écartés du mélange")
     ap.add_argument("--notes", default="A,B")
     ap.add_argument("--only", default="", help="préfixe d'essais à montrer en plus de ceux de la campagne")
     ap.add_argument("--split", default="A")
@@ -178,6 +297,12 @@ def main():
         todo = list(curve_specs())
         c2.run(todo, [a.split], range(5), [0], "cuda")
         curve_report(a.split)
+    elif a.action == "retenir":
+        keep(a.split, tuple(x for x in a.drop.split(",") if x))
+    elif a.action == "confirmer":
+        confirm()
+    elif a.action == "test":
+        test_report()
     elif a.action == "arbitre":
         referee(a.split, a.notes.split(","))
     else:
