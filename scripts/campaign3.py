@@ -281,9 +281,86 @@ def test_report():
     (ROOT / "docs" / "campagne3_resultat_test.json").write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Les chiffres du rapport : calculés à partir des prédictions de validation, écrits dans docs/ pour reports/
+NUMBERS = ROOT / "docs" / "campagne3_chiffres.json"
+BANDS = ((0, 5), (6, 10), (11, 20), (21, 30), (31, 50), (51, 100), (101, 195))
+STEPS = tuple(range(5, 21))                                     # intervenir dès que l'annonce est ≤ S
+FAMILIES = {"fenêtre": "xwnetga_2cdff934", "toute la vie": "ga_seq", "XGBoost": "xxgbga_06e420f1",
+            "perceptron": "xmlpga_66095725", "attention": "ga_attn"}
+
+
+def decisions(pred, split):
+    """Écart selon les vols restants, urgences ratées et déclenchements trop tôt selon le seuil d'intervention."""
+    from cmapss.traj import reference, row_weights
+    tab = reference()
+    mask = g.cycles(tab)
+    w, r, p = row_weights(tab, mask), tab.rul[mask], np.maximum(np.asarray(pred, float)[mask], 0.0)
+    share = lambda hit, among: float(w[among & hit].sum() / w[among].sum())
+    out = {"bands": [float(np.average(np.abs(p - r)[(r >= lo) & (r <= hi)], weights=w[(r >= lo) & (r <= hi)])) for lo, hi in BANDS],
+           "missed": [share(p > s + 0.5, r <= 5) for s in STEPS], "early": [share(p <= s + 0.5, r > 20) for s in STEPS]}
+    out["said"] = {str(x): [float(v) for v in np.quantile(p[r == x], (0.1, 0.5, 0.9))] for x in (0, 3, 5, 8, 12, 20, 50)}
+    return out
+
+
+def limits(split="A"):
+    """Jusqu'où peut-on aller : courbe d'apprentissage et ressemblance des erreurs entre familles de modèles."""
+    from scipy.optimize import curve_fit
+    from cmapss.traj import folds_of, reference, row_weights
+    per_fold = len(folds_of(split)) * 4 / 5
+    n = np.array([f * per_fold for f in (*FRACTIONS, 1.0)])
+    families = {}
+    for key, name in CURVE.items():
+        preds = [c2.oof(x, split) for x in [f"c_{key}_{round(1000 * f)}" for f in FRACTIONS] + [name]]
+        families[key] = [g.measure(g.recalibrate(v, split), split)["note"] for v in preds]
+    mean = np.mean(list(families.values()), axis=0)
+    law = lambda x, a, b, c: a + b * x ** (-c)
+    full, _ = curve_fit(law, n, mean, p0=(mean[-1] * 0.8, 50.0, 0.5), bounds=([0, 0, 0.1], [mean[-1], 1e4, 2.0]))
+    shapes = {"ajustée": [float(x) for x in full]}
+    for c in (0.5, 0.75, 1.0):                                 # exposant imposé, sans le point à 71 moteurs
+        (a, b), _ = curve_fit(lambda x, a, b: a + b * x ** (-c), n[1:], mean[1:])
+        shapes[str(c)] = [float(a), float(b), c]
+    tab = reference()
+    mask = g.cycles(tab)
+    w, r = row_weights(tab, mask), tab.rul[mask]
+    preds = {k: np.maximum(g.recalibrate(c2.oof(v, split), split)[mask], 0) for k, v in FAMILIES.items()}
+    errors = np.stack([(p - r) / (r + g.C) for p in preds.values()])
+    corr = []
+    for lo, hi in ((0, 30), (31, 195)):
+        m = np.corrcoef(errors[:, (r >= lo) & (r <= hi)])
+        corr.append(float(m[np.triu_indices(len(m), 1)].mean()))
+    s = r <= 5
+    miss = np.stack([p[s] > 5.5 for p in preds.values()])
+    ws = w[s] / w[s].sum()
+    return {"engines": [float(x) for x in n], "families": families, "mean": [float(x) for x in mean], "shapes": shapes,
+            "correlation": {"0-30": corr[0], "31-195": corr[1]},
+            "missed": {k: float((ws * m).sum()) for k, m in zip(FAMILIES, miss)},
+            "missed_all": float((ws * miss.all(0)).sum()), "missed_any": float((ws * miss.any(0)).sum())}
+
+
+def numbers():
+    weights = next(iter(json.loads(LIST.read_text(encoding="utf-8")).values()))
+    out = {"bands": [f"{lo}-{hi}" for lo, hi in BANDS], "steps": list(STEPS), "splits": {}}
+    for split in ("A", "B", "C"):
+        parts = {n: c2.oof(n, split) for n in weights}
+        if any(v is None for v in parts.values()):
+            print(split, "incomplet")
+            continue
+        raw = official(split)
+        preds = {"officiel, brut": raw, "officiel, recalé": g.recalibrate(raw, split),
+                 "fin de vie": g.recalibrate(c2.blend(weights, parts.get), split)}
+        out["splits"][split] = {k: {**g.measure(p, split), **decisions(p, split)} for k, p in preds.items()}
+        for k in ("officiel, recalé", "fin de vie"):
+            out["splits"][split][k]["ratio_raw"] = g.bootstrap(preds[k], raw, split)
+        out["splits"][split]["fin de vie"]["ratio"] = g.bootstrap(preds["fin de vie"], preds["officiel, recalé"], split)
+    out["limits"] = limits("A")
+    NUMBERS.write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print("écrit :", NUMBERS.relative_to(ROOT))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("action", choices=["report", "declare", "arbitre", "courbe", "retenir", "confirmer", "test"])
+    ap.add_argument("action", choices=["report", "declare", "arbitre", "courbe", "retenir", "confirmer", "test", "chiffres"])
     ap.add_argument("--drop", default="", help="retenir : essais écartés du mélange")
     ap.add_argument("--notes", default="A,B")
     ap.add_argument("--only", default="", help="préfixe d'essais à montrer en plus de ceux de la campagne")
@@ -303,6 +380,8 @@ def main():
         confirm()
     elif a.action == "test":
         test_report()
+    elif a.action == "chiffres":
+        numbers()
     elif a.action == "arbitre":
         referee(a.split, a.notes.split(","))
     else:

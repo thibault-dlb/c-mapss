@@ -139,3 +139,27 @@ Découpage A (celui du choix, donc flatteur) : note **5,90** contre 8,88 pour l'
 **Règle précisée avant de calculer B et C.** La règle d'adoption dit « par rapport au modèle officiel » sans préciser brut ou recalé : elle sera appliquée contre **l'officiel recalé**, la référence la plus exigeante (l'écart contre le brut sera aussi affiché). Au test : même condition, une seule lecture, quatre annonces mesurées dans la même passe (officiel brut, officiel recalé, mélange retenu recalé, et le détail par seuil d'intervention) ; aucune retouche après.
 
 **Étapes restantes** : les neuf modèles sur les découpages B et C (une graine, comme sur A) ; confirmation ; entraînement sur tous les moteurs avec 5 graines, recalage appris sur toutes les prédictions de validation du découpage A ; lecture du test.
+
+### 9. Confirmation sur les découpages B et C (5 décembre, 10 h 58)
+
+90 entraînements (9 modèles × 2 découpages × 5 plis), aucun échec. Le mélange figé (section 8) est recalé à pli exclu sur chaque découpage.
+
+| Note A (plus petit = meilleur) | A (choix) | B | C |
+|---|---|---|---|
+| modèle officiel, brut | 12,19 | 12,23 | 12,61 |
+| modèle officiel, recalé | 8,88 | 8,94 | 9,23 |
+| **mélange de fin de vie, recalé** | **5,90** | **6,01** | **6,00** |
+| écart contre l'officiel recalé [IC 95 %] | −33,6 % [−37,4 ; −29,8] | **−32,8 % [−36,6 ; −29,2]** | **−35,0 % [−38,5 ; −31,3]** |
+
+| Découpage B / C | officiel brut | officiel recalé | mélange de fin de vie |
+|---|---|---|---|
+| écart moyen à 5 vols ou moins | 3,13 / 3,22 | 1,72 / 1,76 | 1,10 / 1,10 |
+| urgences ratées (≤ 5 vols annoncés à plus de 5) | 42,4 / 43,9 % | 12,2 / 10,7 % | 5,2 / 5,3 % |
+| écart moyen de 6 à 30 vols | 2,58 / 2,62 | 3,55 / 3,69 | 1,99 / 1,99 |
+| à 30 vols ou moins, plus de 10 vols de trop | 2,62 / 2,63 % | 0,60 / 0,88 % | 0,05 / 0,04 % |
+| fausses alertes | 0,05 / 0,04 % | 0,05 / 0,05 % | 0,06 / 0,06 % |
+| RMSE des annonces mesurées | 16,85 / 16,86 | 20,24 / 20,26 | 20,45 / 20,41 |
+
+La règle d'adoption (au moins 10 % de mieux que l'officiel recalé sur B et sur C, intervalle entièrement favorable) est **remplie en validation**. Presque pas d'écart entre le découpage du choix et les deux autres : le choix a peu flatté. Le prix en RMSE vient surtout du **recalage lui-même** (il porte l'officiel de 16,8 à 20,2) ; la correction de lecture précédente (« 19,6 contre 16,8 ») comparait les annonces brutes du mélange.
+
+Étape suivante : entraînement sur tous les moteurs (5 graines), puis la lecture unique du test.
