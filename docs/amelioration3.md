@@ -110,3 +110,9 @@ A : 53 réglages, meilleur seul 6,63 (avant 7,21), souvent avec deux couches de 
 | nouveau mélange B | 12,5 % / 0,03 % | 0,4 % / 0,05 % | 0,0 % / 0,08 % |
 
 Avec une petite marge (intervenir à 8 vols annoncés), le nouveau mélange ne rate que 0,4 % des urgences, avec 0,05 % de déclenchements trop tôt (validation, mélange choisi sur ce découpage).
+
+### 7. Recherches sur les modèles à toute la vie (3 décembre, 18 h 30 à 21 h 49), et choix de continuer sur A
+
+A : 56 réglages, meilleur seul 6,82 (avant 7,18). B : 77 réglages, meilleur seul 5,60 (avant 6,35). Aucun échec. Mélanges recalés : **A 5,90** (6,01 ; −33,6 % [−37,4 ; −29,8] contre l'officiel recalé ; urgences ratées 5,3 %, écart de 6 à 30 vols 1,95), B 5,16 (5,24). Le mélange A reprend un modèle entraîné pour B (convolutions sur toute la vie) avec le plus gros poids.
+
+Question posée à l'utilisateur après la correction sur B ; réponse : **continuer sur A seule**. B reste dans le rapport comme essai qui n'a pas tenu sa promesse ; les modèles déjà entraînés pour B restent disponibles pour le mélange A. Le PC est ensuite resté inactif jusqu'au 5 décembre au matin, en attente de cette réponse.
