@@ -7,7 +7,7 @@
 <style>
   :root {
     --ink: #1F2328; --muted: #5A616B; --line: #D9DED6; --sage: #5E7F64; --sage-d: #3F5E46;
-    --sage-l: #EEF3EC; --sage-m: #D6E1D2; --base: #C85E0A; --v1: #008FA8; --final: #6A3BD6; --new: #C2185B; --fail: #B42318;
+    --sage-l: #EEF3EC; --sage-m: #D6E1D2; --base: #C85E0A; --v1: #008FA8; --final: #6A3BD6; --new: #C2185B; --end: #1F6FD0; --fail: #B42318;
   }
   @page {
     size: A4; margin: 17mm 19mm 19mm 19mm;
@@ -95,6 +95,12 @@
   dl.gloss { display: grid; grid-template-columns: 34mm 1fr; gap: 1.2mm 4mm; font-size: 8.7pt; margin: 1mm 0 3mm; }
   dl.gloss dt { font-weight: 600; }
   dl.gloss dd { margin: 0; color: #33383F; }
+  .summary ol.ideas li { margin-bottom: 1.7mm; }
+  .summary h3 { margin-top: 3.4mm; }
+  .summary .tiles { margin: 3mm 0 3.5mm; }
+  .summary .toc { font-size: 8.4pt; margin-top: 1mm; }
+  .summary .toc div { padding: .45mm 0; }
+  .summary .callout { margin: 2mm 0; padding: 2.2mm 4mm; font-size: 9.2pt; }
   .refs { font-size: 8.2pt; color: var(--muted); line-height: 1.45; }
   .refs p { margin-bottom: 1.2mm; }
 </style>
@@ -125,12 +131,12 @@
       <div>Thibault Tripier de Laubrière</div><div>Adam Verley</div>
       <div>Alexandre Louis</div><div>Jules Gillet</div>
     </div>
-    <p class="meta">3 December 2026 · Non-technical report</p>
+    <p class="meta">3 December 2026, extended on 5 December · Non-technical report</p>
   </div>
 </section>
 
 <!-- ============================== SUMMARY ============================== -->
-<section class="page">
+<section class="page summary">
   <h2>At a glance</h2>
   <p class="lead">Aircraft engines are serviced on fixed schedules or when a warning appears. Servicing too early throws away parts that still had life in them. Servicing too late risks a breakdown, a grounded aircraft and, in the worst case, a safety incident. <strong>Predictive maintenance</strong> aims to service each engine when it actually needs it, which comes down to one question: <strong>how many flights does this engine have left before it fails?</strong></p>
   <p>We built a system that answers this question from an engine’s sensor readings. We used C-MAPSS, a public dataset from NASA: 1,416 simulated jet engines in four fleets. 709 engines are followed until they fail, to learn from; 707 are stopped before failure, to test on, with the true answers kept aside until the very end.</p>
@@ -153,6 +159,8 @@
   <h3>What it does not solve yet</h3>
   <p>The data comes from a simulator, not from real engines. The system is very precise close to failure (2.0 flights of average error when fewer than 25 flights are left) but remains uncertain for engines that are still healthy, because their wear is not visible yet.</p>
 
+  <div class="callout"><p><strong>Added on 5 December (sections 8 to 11):</strong> a score where precision matters more near failure. A team built for it cuts that score by a third, and acting at 8 announced flights it misses 0.4% of urgent cases instead of 16.1%.</p></div>
+
   <h3>Contents</h3>
   <div class="toc">
     <div><span>1 · The problem</span><span>3</span></div>
@@ -162,7 +170,11 @@
     <div><span>5 · Four generations of models</span><span>7</span></div>
     <div><span>6 · Results</span><span>8</span></div>
     <div><span>7 · What it means in practice</span><span>9</span></div>
-    <div><span>8 · Limits, next steps, glossary</span><span>10</span></div>
+    <div><span>8 · A second goal: precision when it matters</span><span>10</span></div>
+    <div><span>9 · What the new score changes</span><span>11</span></div>
+    <div><span>10 · When to act, and at what price</span><span>12</span></div>
+    <div><span>11 · How close to perfection?</span><span>13</span></div>
+    <div><span>12 · Limits, next steps, glossary</span><span>14</span></div>
   </div>
 </section>
 
@@ -429,15 +441,119 @@
   
 </section>
 
-<!-- ============================== 8. LIMITS ============================== -->
+<!-- ============================== 8. NEW SCORE ============================== -->
 <section class="page">
-  <h2><span class="n">8</span>Limits, next steps, glossary</h2>
+  <h2><span class="n">8</span>A second goal: precision when it matters</h2>
+  <p class="lead">The typical error treats a miss on a healthy engine like a miss on an engine about to fail. In practice they are very different. Saying 150 flights when 200 are left costs little: nobody is about to act. Saying 5 when only 3 are left could end in a failure in service. After our presentation, we asked: <strong>how well can the system do if precision matters more the closer the engine is to failure?</strong></p>
+
+  <h3>The end-of-life score</h3>
+  <p>We wrote a new score before training anything, with three rules.</p>
+  <ol class="ideas">
+    <li><strong>Errors are judged against the flights left.</strong> Two flights of error matter far more with 3 flights left than with 100.</li>
+    <li><strong>Importance fades away from failure.</strong> It is halved at 20 flights. It looks at whichever is closer to failure, the truth or the answer, so announcing 10 on a healthy engine remains serious.</li>
+    <li><strong>Too late counts double.</strong> Announcing more flights than are really left is the dangerous mistake.</li>
+  </ol>
+  <table class="compact">
+    <tr><th>Real flights left → announced</th><th class="r">How serious (3 → 5 = 100)</th><th>Reading</th></tr>
+    <tr><td>200 → 150</td><td class="r">2</td><td>almost harmless</td></tr>
+    <tr><td>5 → 3</td><td class="r">38</td><td>a little too cautious, near failure</td></tr>
+    <tr><td>50 → 70</td><td class="r">66</td><td>too optimistic, with time to correct</td></tr>
+    <tr><td>50 → 30</td><td class="r">74</td><td>much too cautious</td></tr>
+    <tr class="total"><td>3 → 5</td><td class="r">100</td><td>too optimistic when time has almost run out</td></tr>
+    <tr><td>200 → 10</td><td class="r">1,415</td><td>a healthy engine sent to the workshop</td></tr>
+    <tr><td>5 → 50</td><td class="r">36,600</td><td>an engine about to fail declared safe</td></tr>
+  </table>
+  <p class="muted" style="font-size:8.6pt">For one answer: seriousness = side × importance × ((announced − real) / (real + 10))², with importance = 1 / (1 + (m / 20)²), m the smaller of the two numbers, and side = 2 if too late, 1 otherwise. The score of a model is 100 × the square root of the average seriousness; each engine counts the same. <strong>Lower is better.</strong></p>
+  <p>It is measured on engines held back from learning, on every flight from the 30th until failure, <strong>including the very last ones</strong>, which our earlier measure left out.</p>
+</section>
+
+<!-- ============================== 9. NEW MODEL ============================== -->
+<section class="page">
+  <h2><span class="n">9</span>What the new score changes</h2>
+  <p><strong>First, without retraining anything.</strong> The final model of section 5 tends to be optimistic at the very end: with 3 flights left, its middle answer is 5.4. A simple correction curve, learned on checking engines, brings that down to 2.5 and the score from 12.2 to 8.9.</p>
+  <p><strong>Then, learning with the new score.</strong> Models were retrained so that each mistake during learning counts the way the score counts it. A weighted team of nine such models, found after about 450 further settings tried, reaches 5.9. Successive rounds of searching brought small gains (6.3, 6.1, 6.0, 5.9); the last one brought nothing, and we stopped.</p>
+  <figure>
+    <img src="fig_path.svg" alt="End-of-life score: final model 12.2, corrected 8.9, retrained 6.3, after searches 5.9.">
+    <figcaption><b>Figure 12.</b> The end-of-life score at each step (lower is better), on the split of engines used to make the choices.</figcaption>
+  </figure>
+
+  <h3>Confirmation on fresh splits</h3>
+  <p>The team was fixed in writing, then rebuilt on two other splits of the engines, never used for any choice. It lowers the score by 33% and 35% compared with the corrected final model, our most demanding reference (95% confidence: 29 to 37% and 31 to 38%).</p>
+  <table class="compact">
+    <tr><th>Checking engines</th><th class="r">Score B</th><th class="r">Score C</th><th class="r">Error, 0–5 left</th><th class="r">Urgent missed</th><th class="r">Error, 6–30 left</th><th class="r">Typical error</th></tr>
+    <tr><td><span class="sw" style="background:var(--new);border:0"></span>Final model, as it was</td><td class="r">12.2</td><td class="r">12.6</td><td class="r">3.2</td><td class="r">43.1%</td><td class="r">2.6</td><td class="r">16.9</td></tr>
+    <tr><td><span class="sw" style="background:var(--new);opacity:.45"></span>Final model, answers corrected</td><td class="r">8.9</td><td class="r">9.2</td><td class="r">1.7</td><td class="r">11.4%</td><td class="r">3.6</td><td class="r">20.3</td></tr>
+    <tr class="total"><td><span class="sw" style="background:var(--end);border:0"></span>End-of-life model</td><td class="r">6.0</td><td class="r">6.0</td><td class="r">1.1</td><td class="r">5.2%</td><td class="r">2.0</td><td class="r">20.4</td></tr>
+  </table>
+  <p class="muted" style="font-size:8.4pt">B and C: the two fresh splits. The other columns are their average; errors in flights. Urgent missed: share of cases with 5 flights or fewer left where more than 5 were announced.</p>
+  <figure>
+    <img src="fig_near.svg" alt="Average error by real flights left for the three models.">
+    <figcaption><b>Figure 13.</b> Average error by real flights left (checking engines, splits B and C). Up to 100 flights left, the end-of-life model is the most precise of the three; beyond that, it is clearly less precise than the final model as it was. Merely correcting the old answers helps the very last flights, at the cost of the range just before.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================== 10. WHEN TO ACT ============================== -->
+<section class="page">
+  <h2><span class="n">10</span>When to act, and at what price</h2>
+  <p>A maintenance rule could be: “service the engine as soon as the system announces <em>S</em> flights or fewer”. A higher <em>S</em> catches more urgent cases but calls in more engines too early.</p>
+  <figure>
+    <img src="fig_threshold.svg" alt="Urgent cases missed and engines called in too early, by threshold.">
+    <figcaption><b>Figure 14.</b> Left: cases with 5 flights or fewer left for which nothing is triggered. Right: cases with more than 20 flights left already triggered. Checking engines, splits B and C.</figcaption>
+  </figure>
+  <table class="compact">
+    <tr><th></th><th class="r" colspan="2">Act at 5 or fewer</th><th class="r" colspan="2">Act at 8 or fewer</th><th class="r" colspan="2">Act at 12 or fewer</th></tr>
+    <tr><th></th><th class="r">missed</th><th class="r">too early</th><th class="r">missed</th><th class="r">too early</th><th class="r">missed</th><th class="r">too early</th></tr>
+    <tr><td><span class="sw" style="background:var(--new);border:0"></span>Final model, as it was</td><td class="r">43.1%</td><td class="r">0.00%</td><td class="r">16.1%</td><td class="r">0.01%</td><td class="r">4.1%</td><td class="r">0.03%</td></tr>
+    <tr><td><span class="sw" style="background:var(--new);opacity:.45"></span>Final model, answers corrected</td><td class="r">11.4%</td><td class="r">0.01%</td><td class="r">3.5%</td><td class="r">0.04%</td><td class="r">0.8%</td><td class="r">0.09%</td></tr>
+    <tr class="total"><td><span class="sw" style="background:var(--end);border:0"></span>End-of-life model</td><td class="r">5.2%</td><td class="r">0.04%</td><td class="r">0.4%</td><td class="r">0.05%</td><td class="r">0.0%</td><td class="r">0.09%</td></tr>
+  </table>
+  <p>With a small margin, acting at 8 announced flights, the end-of-life model misses <strong>0.4%</strong> of urgent cases, against 16.1% for the final model as it was and 3.5% once corrected.</p>
+
+  <h3>On the 707 test engines</h3>
+  <p>The test engines were then scored once, on the list and rule written beforehand. None of them has fewer than 6 flights left, so the very last flights are only measured on checking engines.</p>
+  <table class="compact">
+    <tr><th></th><th class="r">Score</th><th class="r">Error, 6–30 left</th><th class="r">≤12 left, caught at 12</th><th class="r">&gt;30 left, called</th><th class="r">≤12 left, caught at 20</th><th class="r">&gt;30 left, called</th><th class="r">Typical error</th></tr>
+    <tr><td><span class="sw" style="background:var(--new);border:0"></span>Final model, as it was</td><td class="r">8.9</td><td class="r">2.1</td><td class="r">53 / 71</td><td class="r">0</td><td class="r">69 / 71</td><td class="r">0</td><td class="r">16.0</td></tr>
+    <tr><td><span class="sw" style="background:var(--new);opacity:.45"></span>Final model, answers corrected</td><td class="r">8.4</td><td class="r">3.1</td><td class="r">64 / 71</td><td class="r">0</td><td class="r">70 / 71</td><td class="r">0</td><td class="r">18.5</td></tr>
+    <tr class="total"><td><span class="sw" style="background:var(--end);border:0"></span>End-of-life model</td><td class="r">5.1</td><td class="r">1.5</td><td class="r">65 / 71</td><td class="r">0</td><td class="r">71 / 71</td><td class="r">0</td><td class="r">18.7</td></tr>
+  </table>
+  <p>On the test, the end-of-life score of the new team is lower by 39% than that of the corrected final model (95% confidence: 31 to 46%), and lower by 43% than the final model as it was. Two cautions: on the test the correction curve alone brings little (no engine is in its last 5 flights), and for the single question “act or not” the corrected old model comes within one engine of the new team.</p>
+  <div class="callout"><p><strong>The price.</strong> The end-of-life model is less precise on healthy engines: its typical error is 18.7 flights on the test, against 16.0 for the final model as it was (the correction curve alone takes that model to 18.5). The two models serve two purposes: the final model of section 5 to plan ahead, the end-of-life model to decide in the last flights.</p></div>
+</section>
+
+<!-- ============================== 11. HOW CLOSE ============================== -->
+<section class="page">
+  <h2><span class="n">11</span>How close to perfection?</h2>
+  <h3>Would more engines help?</h3>
+  <p>We trained four kinds of single models on an eighth, a quarter, half, three quarters and all of the learning engines, then extended the curve.</p>
+  <figure>
+    <img src="fig_learning.svg" alt="End-of-life score against the number of engines learned from.">
+    <figcaption><b>Figure 15.</b> Score of single models as the number of learning engines grows (lower is better). The shaded area shows how far apart reasonable extensions of the curve are.</figcaption>
+  </figure>
+  <p>On average a single model goes from 11.3 with 71 engines to 6.8 with 567. With far more engines, reasonable extensions end between about 5.4 and 6.5: more data would help, from a little to a fair amount, but with this many engines we cannot say how much.</p>
+
+  <h3>Different models, same mistakes</h3>
+  <div class="kv">
+    <div><b>0.73</b>how alike the errors of five kinds of models are in the last 30 flights (1 = identical); further from failure: 0.85</div>
+    <div><b>6–7%</b>urgent cases missed by each kind on its own</div>
+    <div><b>1.3%</b>urgent cases missed by all five at once: engines that give no clear warning</div>
+  </div>
+  <p>Very different designs stumble on largely the same engines. Much of the remaining error therefore comes from what the sensors can tell, not from the choice of model. Perfection is out of reach with this data; a better model alone would now bring small steps.</p>
+
+  <h3>An idea that did not deliver</h3>
+  <p>Since an engine announced at 5 flights or fewer goes to maintenance anyway, we also tried a variant in which any difference below 5 does not count. Its model learned to park its end-of-life answers right at 5, on the edge of the decision. Acting at 5 or fewer, it missed 12.5% of urgent cases against 5.5% for the main version (split used for the choices). We kept the main version.</p>
+</section>
+
+<!-- ============================== 12. LIMITS ============================== -->
+<section class="page">
+  <h2><span class="n">12</span>Limits, next steps, glossary</h2>
   <h3>What we tried that did not help</h3>
   <ul class="plain" style="font-size:9.2pt">
     <li><strong>Telling the system which fleet an engine comes from</strong>, other network designs and several learning tweaks (first campaigns).</li>
     <li><strong>Looking for the most similar engines of the past</strong> (the idea that won NASA’s 2008 challenge): clearly worse here.</li>
     <li><strong>Averaging today’s prediction with earlier ones</strong> for the same engine: worse.</li>
     <li><strong>A model correcting the team’s answer:</strong> its apparent gain came from knowing the range of values being scored, so we rejected it.</li>
+    <li><strong>A small network refereeing the end-of-life models:</strong> no better than their weighted average.</li>
   </ul>
 
   <h3>Limits</h3>
@@ -446,8 +562,9 @@
     <li><strong>Age must be known.</strong> The final model assumes the history starts at the engine’s first flight, as in this dataset. A real fleet has it in its logs, but would need to define it after an overhaul.</li>
     <li><strong>Healthy engines.</strong> Far from failure, errors remain large (about 23 flights), because there is little wear to see.</li>
     <li><strong>Failure type.</strong> Earlier versions also guessed the type of failure, right about 72% of the time; this was not improved.</li>
-    <li><strong>A heavier system.</strong> Eight models, each trained five times, instead of two.</li>
-    <li><strong>A test seen before.</strong> The test engines had been scored on 1 and 2 December. The 3 December choices were made on checking rounds and fixed in writing before this third reading, but this score is a little less neutral than a first attempt.</li>
+    <li><strong>A heavier system.</strong> Two teams, of eight and nine models, each trained five times, instead of two models.</li>
+    <li><strong>A test seen before.</strong> The test engines were scored on 1, 2, 3 and 5 December. Choices were made on checking rounds and fixed in writing before each reading, but the later scores are less neutral than a first attempt.</li>
+    <li><strong>A score of our own.</strong> The end-of-life score reflects the weights we chose; other weights would favour another team.</li>
   </ul>
 
   <h3>Next steps</h3>
@@ -463,6 +580,7 @@
     <dt>Remaining useful life</dt><dd>The number of flights left before the engine fails (RUL).</dd>
     <dt>Typical error</dt><dd>Root-mean-square error: an average error in which large misses count more.</dd>
     <dt>Safety penalty</dt><dd>The PHM08 challenge score: grows quickly with the error, faster for late predictions.</dd>
+    <dt>End-of-life score</dt><dd>Our second measure (section 8): errors count more the closer the engine is to failure.</dd>
     <dt>Neural network</dt><dd>A model made of layers of simple calculations, whose thousands of numbers are adjusted from examples.</dd>
     <dt>Attention</dt><dd>A mechanism that lets a network look back directly at any earlier flight and weigh how much it matters.</dd>
     <dt>Decision trees</dt><dd>A model that asks a chain of yes/no questions about the data; gradient boosting adds hundreds of small trees, each fixing the errors of the previous ones.</dd>

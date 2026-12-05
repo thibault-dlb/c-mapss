@@ -2,7 +2,7 @@
 
 Projet étudiant : entraîner un modèle d'IA pour la **maintenance prédictive** (prédiction de la durée de vie restante, RUL) sur le jeu de données NASA C-MAPSS.
 
-**Rapport non technique (en anglais, PDF de 10 pages) : [reports/C-MAPSS_report.pdf](reports/C-MAPSS_report.pdf).** Résultat actuel : **15,95 cycles de RMSE sur le test** (baseline : 21,67), obtenu le 2026-12-03 ([docs/amelioration2.md](docs/amelioration2.md)).
+**Rapport non technique (en anglais, PDF de 14 pages) : [reports/C-MAPSS_report.pdf](reports/C-MAPSS_report.pdf).** Résultat actuel : **15,95 cycles de RMSE sur le test** (baseline : 21,67), obtenu le 2026-12-03 ([docs/amelioration2.md](docs/amelioration2.md)). Depuis le 2026-12-05, un **second modèle « fin de vie »** pour les derniers vols ([docs/amelioration3.md](docs/amelioration3.md)).
 
 ## Objectif du projet
 
@@ -96,11 +96,13 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
 | `cmapss/search.py` | Espace de recherche d'hyperparamètres, tirage reproductible, classement pli par pli |
 | `docs/amelioration.md`, `scripts/campaign.py` | Campagne d'amélioration : protocole, pistes essayées, résultats ; banc d'essai |
 | `docs/amelioration2.md`, `scripts/campaign2.py`, `search2.py`, `select2.py` | Deuxième campagne : protocole, résultats ; banc d'essai, recherche de réglages, choix du mélange, lecture du test |
+| `docs/amelioration3.md`, `cmapss/gravite.py`, `scripts/campaign3.py`, `cmapss/arbitre.py` | Troisième campagne : note « de gravité » (plus la panne est proche, plus l'erreur compte), entraînement avec cette note, recalage, règle et résultats ; arbitre essayé et écarté |
+| `docs/campagne3_*.json` | Mélange de fin de vie figé avant confirmation, réglages, résultat du test, chiffres du rapport |
 | `cmapss/traj.py`, `wnet.py`, `seqnet.py`, `tab.py`, `similarity.py`, `ensemble.py`, `memory.py` | Trajectoires à plat et mesure de validation ; réseau à fenêtres ; modèles sur toute la vie ; modèles sur résumés ; pistes écartées ; surveillance de la mémoire |
 | `docs/campagne2_*.json` | Réglages du modèle final, liste fermée écrite avant le test, résultat du test |
 | `scripts/dashboard.py`, `tableau2.py`, `viz/dashboard/` | Tableau de bord (anglais) : résultat de la deuxième campagne, figé dans `docs/campagne2_tableau.json` |
 | `scripts/graphe_erreur.py`, `reports/figures/erreur_selon_vols_restants.png` | Erreur moyenne selon les vols restants |
-| `reports/C-MAPSS_report.pdf` | **Rapport non technique en anglais** (10 pages) ; source `reports/report/report.html`, figures et PDF refaits par `scripts/report_pdf.py` (impression avec Microsoft Edge) |
+| `reports/C-MAPSS_report.pdf` | **Rapport non technique en anglais** (14 pages) ; source `reports/report/report.html`, figures et PDF refaits par `scripts/report_pdf.py` (impression avec Microsoft Edge) |
 | `tests/` | Tests `pytest` (ceux du GPU sont ignorés sans CUDA) |
 | `docs/plan.md` | Plan du projet et décisions en suspens |
 | `docs/journal.md` | Journal chronologique des actions réalisées |
@@ -132,6 +134,15 @@ Le modèle ne reçoit **pas** l'identifiant du jeu en entrée : il doit s'adapte
   | **Modèle final du 2026-12-03** | **13,9** | **17,6** | **13,4** | **15,9** | **15,95** | **4 852** |
 
   Écart absolu moyen : 10,2 cycles (médian : 5,0). Le mode de panne n'a pas été retravaillé. Réserves : troisième lecture du test ; l'âge suppose que l'historique commence au premier vol.
+- **Troisième campagne, 2026-12-03 au 2026-12-05** (`docs/amelioration3.md`) : nouvelle note où l'erreur compte d'autant plus que la panne est proche (trop annoncer comptant double ; plus petit = meilleur). Un mélange de **9 modèles** entraînés avec cette note, puis recalé, a été figé, confirmé sur deux découpages jamais utilisés et lu une seule fois sur le test. La règle d'adoption (au moins 10 % de mieux, partout) est remplie : **deux modèles, un par usage**.
+
+  | Note de fin de vie | validation B | validation C | test | RMSE au test |
+  |---|---|---|---|---|
+  | Modèle officiel (8 modèles) | 12,2 | 12,6 | 8,9 | **15,95** |
+  | Modèle officiel, annonces recalées | 8,9 | 9,2 | 8,4 | 18,5 |
+  | **Modèle de fin de vie** | **6,0** | **6,0** | **5,1** | 18,7 |
+
+  En validation, intervenir dès que 8 vols sont annoncés rate 0,4 % des cas à 5 vols ou moins (officiel : 16 %, recalé : 3,5 %). Au test (aucun moteur à moins de 6 vols), la différence avec l'officiel recalé aux seuils d'intervention n'est que d'un moteur sur 71. Réserves : note choisie par nous, quatrième lecture du test.
 - Exigence : normalisation et entraînement doivent être visuels et filmables (voir `docs/plan.md`). Fait pour la normalisation, les fenêtres, les métriques, la baseline et l'entraînement (tableau de bord en direct utilisé pendant l'entraînement complet ; vidéo finale à faire).
 - Environnement Python configuré (`.venv`, voir `requirements.txt` et `docs/plan.md`).
 

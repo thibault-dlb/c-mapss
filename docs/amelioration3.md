@@ -163,3 +163,39 @@ Découpage A (celui du choix, donc flatteur) : note **5,90** contre 8,88 pour l'
 La règle d'adoption (au moins 10 % de mieux que l'officiel recalé sur B et sur C, intervalle entièrement favorable) est **remplie en validation**. Presque pas d'écart entre le découpage du choix et les deux autres : le choix a peu flatté. Le prix en RMSE vient surtout du **recalage lui-même** (il porte l'officiel de 16,8 à 20,2) ; la correction de lecture précédente (« 19,6 contre 16,8 ») comparait les annonces brutes du mélange.
 
 Étape suivante : entraînement sur tous les moteurs (5 graines), puis la lecture unique du test.
+
+### 10. Lecture unique du test (5 décembre, 11 h 27) : le modèle de fin de vie est retenu
+
+Entraînement sur tous les moteurs : 45 modèles (9 × 5 graines), aucun échec. Une seule lecture, sur la liste fermée de la section 8 (`docs/campagne3_resultat_test.json`). 707 moteurs, une annonce chacun ; aucun n'a moins de 6 vols restants.
+
+| Test | officiel brut | officiel recalé | **fin de vie, recalé** |
+|---|---|---|---|
+| note A | 8,95 | 8,41 | **5,14** |
+| écart contre l'officiel brut [IC 95 %] | | −6,1 % [−15,8 ; +8,4] | **−42,5 % [−52,3 ; −29,0]** |
+| écart contre l'officiel recalé | | | **−38,8 % [−46,0 ; −30,6]** |
+| écart moyen, 6 à 30 vols | 2,06 | 3,11 | **1,50** |
+| écart moyen, 31 à 100 vols | 8,71 | 7,60 | **6,84** |
+| écart moyen, plus de 100 vols | **17,0** | 23,2 | 23,2 |
+| RMSE / écart moyen / médian | **15,95** / 10,2 / 5,0 | 18,53 / 12,2 / 6,4 | 18,68 / 11,6 / 5,3 |
+| à 30 vols ou moins, plus de 10 vols de trop (sur 159) | 2 | 1 | **0** |
+| fausses alertes | 0 | 0 | 0 |
+
+| Moteurs à 12 vols ou moins repérés (sur 71) / déclenchés avec plus de 30 vols | brut | recalé | fin de vie |
+|---|---|---|---|
+| intervenir dès 12 annoncés | 53 / 0 | 64 / 0 | 65 / 0 |
+| intervenir dès 20 annoncés | 69 / 0 | 70 / 0 | **71 / 0** |
+| intervenir dès 30 annoncés | 71 / 4 | 71 / 7 | 71 / 7 |
+
+**Règle d'adoption remplie** : au moins 10 % de mieux que l'officiel recalé sur B (−32,8 %), sur C (−35,0 %) et au test (−38,8 %), intervalles entièrement favorables. Conformément à la règle, il y a désormais **deux modèles, un par usage** : l'officiel (15,95 de RMSE) pour la planification, celui de fin de vie pour les derniers vols.
+
+Lecture honnête :
+
+- Au test, **recaler l'officiel n'apporte presque rien** (−6 %, incertain) : l'essentiel du gain du recalage en validation venait des 5 derniers vols, absents du test. Le gain du nouveau mélange vient donc de l'apprentissage avec la gravité.
+- Il est meilleur que l'officiel brut de 6 à 100 vols restants, moins bon au-delà de 100.
+- Aux seuils d'intervention, la différence avec l'officiel **recalé** est d'un moteur sur 71 : pour la seule question « intervenir ou non », une simple correction de lecture de l'ancien modèle fait presque aussi bien au test. La validation, qui inclut les 5 derniers vols et beaucoup plus de cas, montre un écart plus net (0,4 % contre 3,5 % d'urgences ratées à 8 annoncés).
+- La note au test (5,14) est plus basse qu'en validation (5,9 à 6,0) parce que les cas les plus sévères (0 à 5 vols) n'y sont pas.
+- Quatrième lecture du test ; la note a été définie par nous.
+
+## Conclusion de la campagne : jusqu'où peut-on aller ?
+
+Avec les moteurs disponibles, le palier est autour de **5,9 à 6,0** en validation (point de départ : 12,2). Les dernières séries de recherches ne donnaient plus rien ; les familles de modèles se trompent largement sur les mêmes moteurs (corrélation 0,73 à 0,85) ; l'extrapolation de la courbe d'apprentissage laisse espérer, pour un modèle seul et avec beaucoup plus de moteurs, entre environ 5,4 et 6,5 à 20 000 moteurs (5,1 à 6,5 à l'infini) contre 6,8 aujourd'hui, sans qu'on puisse trancher. La perfection (0) est hors d'atteinte avec ces données : une partie de l'incertitude vient des capteurs eux-mêmes.

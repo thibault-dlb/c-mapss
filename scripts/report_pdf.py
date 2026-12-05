@@ -1,12 +1,13 @@
 """Rapport non technique en anglais : figures (SVG), puis impression de reports/report/report.html en PDF avec Edge.
 
 Les résultats affichés viennent de docs/amelioration2.md (test de la deuxième campagne), docs/amelioration.md et
-docs/reseau.md (test du 2026-12-01) ;
+docs/reseau.md (test du 2026-12-01), docs/campagne3_chiffres.json (note de fin de vie) ;
 les figures sur l'usure sont recalculées à partir de data/raw.
 
 Usage : .venv\\Scripts\\python.exe scripts\\report_pdf.py [--figures-only]
 """
 import argparse
+import json
 import shutil
 import subprocess
 import sys
@@ -249,6 +250,99 @@ def fig_cover(n1):
     save(fig, "fig_cover.svg")
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Troisième campagne (note de fin de vie) : chiffres de docs/campagne3_chiffres.json (scripts/campaign3.py chiffres)
+END = "#1F6FD0"                                    # modèle « fin de vie » ; l'officiel garde NEW (recalé : tirets)
+STYLES = (("officiel, brut", "Final model", NEW, "-"), ("officiel, recalé", "Final model, corrected", NEW, (0, (4, 2))),
+          ("fin de vie", "End-of-life model", END, "-"))
+
+
+def campaign3():
+    return json.loads((ROOT / "docs" / "campagne3_chiffres.json").read_text(encoding="utf-8"))
+
+
+def confirmation(c, key, field):
+    """Moyenne des deux découpages de confirmation (B et C), jamais utilisés pour choisir."""
+    return np.mean([c["splits"][x][key][field] for x in ("B", "C")], axis=0)
+
+
+def fig_path(c):
+    a = c["splits"]["A"]
+    values = [a["officiel, brut"]["note"], a["officiel, recalé"]["note"], 6.32, a["fin de vie"]["note"]]
+    labels = ["Final model\n(3 Dec)", "Same model,\nanswers corrected", "Retrained with\nthe new score",
+              "After the setting\nsearches"]
+    fig, ax = plt.subplots(figsize=(6.7, 1.3))
+    bars(ax, values, labels, [NEW, NEW, END, END], lambda v: f"{v:.1f}")
+    ax.patches[1].set_alpha(.55)
+    ax.patches[2].set_alpha(.55)
+    ax.set_ylim(0, 14.5)
+    ax.set_ylabel("End-of-life score")
+    ax.tick_params(axis="x", labelsize=8)
+    save(fig, "fig_path.svg")
+
+
+def fig_near(c):
+    """Écart moyen selon les vols réellement restants : près de la panne à droite, échelles propres à chaque volet."""
+    names = c["bands"]
+    near, far = [3, 2, 1, 0], [6, 5, 4]
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.7, 1.68), gridspec_kw={"wspace": .22, "width_ratios": [3, 4]})
+    for ax, order, title in ((a1, far, "Further from failure"), (a2, near, "Close to failure")):
+        for key, label, col, ls in STYLES:
+            v = confirmation(c, key, "bands")[order]
+            ax.plot(range(len(order)), v, marker="o", ls=ls, color=col, lw=1.8, ms=4.5, mec="white", mew=1, label=label)
+        ax.set_xticks(range(len(order)))
+        ax.set_xticklabels([names[i].replace("-", "–") for i in order], fontsize=8)
+        ax.set_xlim(-.25, len(order) - .75)
+        ax.set_ylim(0, None)
+        ax.set_title(title)
+        ax.set_xlabel("Real flights left")
+    a1.set_ylabel("Average error (flights)")
+    a1.legend(loc="upper right", fontsize=7.5, handlelength=2.2)
+    save(fig, "fig_near.svg")
+
+
+def fig_threshold(c):
+    steps = c["steps"]
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(6.7, 1.7), gridspec_kw={"wspace": .3})
+    for ax, field, title in ((a1, "missed", "Urgent cases missed (%)"), (a2, "early", "Called in too early (%)")):
+        for key, label, col, ls in STYLES:
+            ax.plot(steps, 100 * confirmation(c, key, field), ls=ls, color=col, lw=1.8, label=label)
+        ax.set_xlim(5, 20)
+        ax.set_ylim(0, None)
+        ax.set_xticks([5, 8, 10, 12, 15, 20])
+        ax.set_title(title)
+        ax.set_xlabel("Act when the model announces this many flights or fewer", fontsize=7.5)
+    a1.legend(loc="upper right", fontsize=7.5, handlelength=2.2)
+    save(fig, "fig_threshold.svg")
+
+
+def fig_learning(c):
+    lim = c["limits"]
+    n = np.array(lim["engines"])
+    fig, ax = plt.subplots(figsize=(6.7, 2.1))
+    x = np.geomspace(n[-1], 20000, 80)
+    curves = np.stack([a + b * x ** (-e) for a, b, e in lim["shapes"].values()])
+    ax.fill_between(x, curves.min(0), curves.max(0), color=END, alpha=.13, lw=0)
+    for values in lim["families"].values():
+        ax.plot(n, values, color="#A7ADA5", lw=0.9, marker="o", ms=2.8)
+    ax.plot(n, lim["mean"], color=END, lw=2.2, marker="o", ms=5, mec="white", mew=1.2)
+    team = c["splits"]["A"]["fin de vie"]["note"]
+    ax.axhline(team, color=INK, lw=0.9, ls=(0, (2, 2)))
+    ax.text(75, team - .15, f"the team of nine today: {team:.1f}", fontsize=8, va="top", color=INK)
+    ax.text(150, 9.4, "four kinds of single models (grey) and their average (blue)", fontsize=8, color=MUTED)
+    ax.text(20000, curves.max(0)[-1] + .15, f"{curves.min(0)[-1]:.1f} to {curves.max(0)[-1]:.1f} with far more engines?",
+            fontsize=8, ha="right", va="bottom", color=END, weight="semibold")
+    ax.set_xscale("log")
+    ax.set_xlim(62, 21000)
+    ax.set_ylim(4, np.ceil(max(max(v) for v in lim["families"].values())))
+    ax.set_xticks([*np.round(n).astype(int), 2000, 6000, 20000])
+    ax.set_xticklabels([f"{int(round(v)):,}" for v in (*n, 2000, 6000, 20000)])
+    ax.minorticks_off()
+    ax.set_xlabel("Engines learned from (logarithmic scale)")
+    ax.set_ylabel("End-of-life score")
+    save(fig, "fig_learning.svg")
+
+
 def figures():
     OUT.mkdir(parents=True, exist_ok=True)
     style()
@@ -264,6 +358,11 @@ def figures():
     fig_bylife()
     fig_urgent()
     fig_cover(n1)
+    c = campaign3()
+    fig_path(c)
+    fig_near(c)
+    fig_threshold(c)
+    fig_learning(c)
 
 
 def print_pdf():
