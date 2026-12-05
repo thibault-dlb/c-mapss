@@ -116,3 +116,26 @@ Avec une petite marge (intervenir à 8 vols annoncés), le nouveau mélange ne r
 A : 56 réglages, meilleur seul 6,82 (avant 7,18). B : 77 réglages, meilleur seul 5,60 (avant 6,35). Aucun échec. Mélanges recalés : **A 5,90** (6,01 ; −33,6 % [−37,4 ; −29,8] contre l'officiel recalé ; urgences ratées 5,3 %, écart de 6 à 30 vols 1,95), B 5,16 (5,24). Le mélange A reprend un modèle entraîné pour B (convolutions sur toute la vie) avec le plus gros poids.
 
 Question posée à l'utilisateur après la correction sur B ; réponse : **continuer sur A seule**. B reste dans le rapport comme essai qui n'a pas tenu sa promesse ; les modèles déjà entraînés pour B restent disponibles pour le mélange A. Le PC est ensuite resté inactif jusqu'au 5 décembre au matin, en attente de cette réponse.
+
+### 8. Fin des recherches, mélange figé et règle précisée (5 décembre, 10 h 20), avant toute confirmation
+
+**Attention (A).** 33 réglages, aucun échec, meilleurs sur 5 plis autour de 7,0 : le mélange choisi sur la note ne change pas (aucun de ces modèles n'y entre). Les gains par série s'étaient réduits (6,32, 6,10, 6,01, 5,90, puis rien) : **les recherches s'arrêtent là**.
+
+**Mélange figé** (`docs/campagne3_liste.json`, réglages dans `docs/campagne3_modeles.json`), neuf modèles, moyenne pondérée sur 23 parts puis recalage :
+
+| modèle | famille | parts |
+|---|---|---|
+| `xseqgb_76d37e9b` | convolutions sur toute la vie (trouvé pour B) | 7 |
+| `xmlpga_66095725` | perceptron sur variables résumées | 4 |
+| `xwnetga_e46bc27c` | réseau à fenêtre | 3 |
+| `xseqga_59a99313` | convolutions sur toute la vie | 3 |
+| `xxgbga_06e420f1` | XGBoost | 2 |
+| `ga_xgb_fin`, `xxgbga_42016faf` | XGBoost | 1 + 1 |
+| `xwnetga_2cdff934` | réseau à fenêtre | 1 |
+| `xmlpgb_7fb0a319` | perceptron (trouvé pour B) | 1 |
+
+Découpage A (celui du choix, donc flatteur) : note **5,90** contre 8,88 pour l'officiel recalé (−33,6 % [−37,4 ; −29,8]).
+
+**Règle précisée avant de calculer B et C.** La règle d'adoption dit « par rapport au modèle officiel » sans préciser brut ou recalé : elle sera appliquée contre **l'officiel recalé**, la référence la plus exigeante (l'écart contre le brut sera aussi affiché). Au test : même condition, une seule lecture, quatre annonces mesurées dans la même passe (officiel brut, officiel recalé, mélange retenu recalé, et le détail par seuil d'intervention) ; aucune retouche après.
+
+**Étapes restantes** : les neuf modèles sur les découpages B et C (une graine, comme sur A) ; confirmation ; entraînement sur tous les moteurs avec 5 graines, recalage appris sur toutes les prédictions de validation du découpage A ; lecture du test.

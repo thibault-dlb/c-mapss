@@ -1,0 +1,239 @@
+{
+ "xseqgb_76d37e9b": {
+  "kind": "seq",
+  "epochs": 120,
+  "hidden": 96,
+  "kernel": 3,
+  "layers": 1,
+  "engine_weight": 1.0,
+  "loss": "grav",
+  "bias_noise": 0.0,
+  "ema": 0.98,
+  "grav_late": 3.0
+ },
+ "xmlpga_66095725": {
+  "kind": "tab",
+  "learner": "mlp",
+  "params": {
+   "epochs": 18,
+   "bias_noise": 0.1,
+   "clip_z": 4.0,
+   "cap": 135,
+   "width": 256,
+   "dropout": 0.1,
+   "lr": 0.004,
+   "weight_decay": 0.01,
+   "loss": "grav",
+   "grav_late": 3.0,
+   "grav_h": 30.0,
+   "grav_c": 5.0
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm",
+   "start",
+   "cond"
+  ],
+  "cap": 135,
+  "alpha": 0.0
+ },
+ "xwnetga_e46bc27c": {
+  "kind": "wnet",
+  "inputs": "base+delta+age",
+  "epochs": 6,
+  "horizon": 20,
+  "warp": 0.35,
+  "engine_alpha": 0.5,
+  "sigma": 1.5,
+  "hidden": 32,
+  "lr": 0.001,
+  "arch": "gru2",
+  "ema": 0.999,
+  "input_noise": 0.2,
+  "loss": "grav",
+  "grav_mix": 1.0,
+  "channel_drop": 0.0,
+  "grav_floor": 0.0,
+  "channels": [
+   32,
+   64
+  ],
+  "age_noise": 0.0
+ },
+ "xseqga_59a99313": {
+  "kind": "seq",
+  "epochs": 130,
+  "hidden": 96,
+  "kernel": 5,
+  "layers": 1,
+  "engine_weight": 1.0,
+  "loss": "grav",
+  "grav_floor": 0.0,
+  "dropout": 0.1,
+  "batch": 12,
+  "grav_late": 2.0,
+  "grav_mix": 0.3,
+  "weight_decay": 0.001,
+  "grav_h": 50.0
+ },
+ "xxgbga_06e420f1": {
+  "kind": "tab",
+  "learner": "xgb",
+  "params": {
+   "n_estimators": 1500,
+   "learning_rate": 0.015,
+   "max_depth": 6,
+   "min_child_weight": 50,
+   "colsample_bytree": 0.3,
+   "subsample": 0.5,
+   "reg_lambda": 5.0,
+   "loss": "grav",
+   "grav_c": 5.0,
+   "grav_h": 20.0
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ },
+ "ga_xgb_fin": {
+  "kind": "tab",
+  "learner": "xgb",
+  "params": {
+   "n_estimators": 1500,
+   "learning_rate": 0.015,
+   "max_depth": 6,
+   "min_child_weight": 50,
+   "colsample_bytree": 0.6,
+   "subsample": 0.5,
+   "reg_lambda": 5.0,
+   "loss": "grav"
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ },
+ "xwnetga_2cdff934": {
+  "kind": "wnet",
+  "inputs": "base+delta+age",
+  "epochs": 6,
+  "horizon": 20,
+  "warp": 0.2,
+  "engine_alpha": 0.5,
+  "sigma": 1.5,
+  "hidden": 32,
+  "lr": 0.003,
+  "arch": "gru2",
+  "ema": 0.999,
+  "input_noise": 0.2,
+  "loss": "grav",
+  "grav_mix": 1.0,
+  "channel_drop": 0.0,
+  "grav_floor": 0.0,
+  "channels": [
+   24,
+   48
+  ],
+  "age_noise": 0.0,
+  "context": 120,
+  "batch": 64,
+  "grav_h": 40.0
+ },
+ "xmlpgb_7fb0a319": {
+  "kind": "tab",
+  "learner": "mlp",
+  "params": {
+   "epochs": 8,
+   "bias_noise": 0.1,
+   "clip_z": 8.0,
+   "cap": 150,
+   "width": 128,
+   "dropout": 0.1,
+   "lr": 0.004,
+   "weight_decay": 0.01,
+   "loss": "grav",
+   "grav_floor": 5.0,
+   "batch": 512,
+   "grav_c": 10.0,
+   "depth": 1,
+   "grav_h": 50.0,
+   "grav_mix": 0.0,
+   "input_noise": 0.0
+  },
+  "spans": [
+   10,
+   30,
+   60,
+   120
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm",
+   "start",
+   "cond"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ },
+ "xxgbga_42016faf": {
+  "kind": "tab",
+  "learner": "xgb",
+  "params": {
+   "n_estimators": 1500,
+   "learning_rate": 0.015,
+   "max_depth": 6,
+   "min_child_weight": 50,
+   "colsample_bytree": 0.1,
+   "subsample": 0.5,
+   "reg_lambda": 5.0,
+   "loss": "grav",
+   "grav_c": 5.0,
+   "grav_h": 20.0
+  },
+  "spans": [
+   5,
+   15,
+   40,
+   100
+  ],
+  "delta": true,
+  "groups": [
+   "age",
+   "full",
+   "ewm"
+  ],
+  "cap": 150,
+  "alpha": 0.0
+ }
+}
